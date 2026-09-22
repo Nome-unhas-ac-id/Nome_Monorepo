@@ -5,7 +5,7 @@ services:
       dockerfile: docker/python/Dockerfile # Ubah ke Dockerfile Python
     container_name: srs_app
     restart: unless-stopped
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload # Jalankan server FastAPI
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload # Jalankan server FastAPI
     volumes:
       - ./:/app # Sesuaikan working directory ke standar Python
       - audio_data:/app/audio_data # Ubah path penyimpanan lokal
@@ -24,7 +24,7 @@ services:
       dockerfile: docker/python/Dockerfile # Pastikan Dockerfile ini menginstal FFmpeg
     container_name: srs_worker
     restart: unless-stopped
-    command: celery -A main.celery_app worker --loglevel=info # Ganti queue:work dengan Celery
+    command: celery -A app.main.celery_app worker --loglevel=info # Ganti queue:work dengan Celery
     volumes:
       - ./:/app
       - audio_data:/app/audio_data
