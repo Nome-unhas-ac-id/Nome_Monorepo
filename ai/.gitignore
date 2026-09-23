@@ -1,4 +1,5 @@
 .env
 __pycache__/
 celerybeat-schedule
-audio_data/
+audio_chunks/*
+audio_data/*

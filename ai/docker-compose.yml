@@ -9,9 +9,8 @@ services:
     volumes:
       - ./:/app # Sesuaikan working directory ke standar Python
       - audio_data:/app/audio_data # Ubah path penyimpanan lokal
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - DATABASE_URL=mysql+pymysql://${DB_USERNAME:-srs_user}:${DB_PASSWORD:-secret}@db:3306/${DB_DATABASE:-srs_db}
+    env_file:
+      - .env
     depends_on:
       - db
       - redis
@@ -24,32 +23,12 @@ services:
       dockerfile: docker/python/Dockerfile # Pastikan Dockerfile ini menginstal FFmpeg
     container_name: srs_worker
     restart: unless-stopped
-    command: celery -A app.main.celery_app worker --loglevel=info # Ganti queue:work dengan Celery
+    command: celery -A app.worker.tasks.celery_app worker --loglevel=info # Ganti queue:work dengan Celery
     volumes:
       - ./:/app
       - audio_data:/app/audio_data
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - STT_API_KEY=${STT_API_KEY}
-      - LLM_API_KEY=${LLM_API_KEY}
-    depends_on:
-      - db
-      - redis
-    networks:
-      - srs_network
-
-  scheduler:
-    build:
-      context: .
-      dockerfile: docker/python/Dockerfile
-    container_name: srs_scheduler
-    restart: unless-stopped
-    command: celery -A main.celery_app beat --loglevel=info # Ganti schedule:work dengan Celery Beat
-    volumes:
-      - ./:/app
-      - audio_data:/app/audio_data
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
+    env_file:
+      - .env
     depends_on:
       - db
       - redis
