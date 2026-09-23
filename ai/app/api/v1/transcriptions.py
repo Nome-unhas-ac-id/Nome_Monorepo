@@ -1,14 +1,14 @@
 import os
 import uuid
 import shutil
-from fastapi import APIRouter, Depends, UploadFile, File, Form, status
+from fastapi import APIRouter, Depends, UploadFile, File, Form, status, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import AnyHttpUrl
 from typing import Optional
 
 from app.database.session import get_db
 from app.models.job_record import JobRecord, JobStatus
-from app.schemas.transcription import TranscriptionResponse
+from app.schemas.transcription import TranscriptionResponse, JobResultResponse
 from app.worker.tasks import process_audio_job
 
 router = APIRouter()
@@ -52,4 +52,18 @@ async def create_transcription_job(
         job_id=job_id,
         status=JobStatus.pending,
         message="Audio received and job is now pending."
+    )
+
+@router.get("/{job_id}", response_model=JobResultResponse)
+def get_transcription_result(job_id: str, db: Session = Depends(get_db)):
+    job_record = db.query(JobRecord).filter(JobRecord.id == job_id).first()
+    
+    if not job_record:
+        raise HTTPException(status_code=404, detail="Job not found")
+        
+    return JobResultResponse(
+        job_id=job_record.id,
+        status=job_record.status,
+        transcript=job_record.transcript,
+        structured_minutes=job_record.structured_minutes
     )

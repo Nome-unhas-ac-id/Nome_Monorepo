@@ -36,7 +36,7 @@ class LLMRouter:
                 raise ValueError("GEMINI_API_KEY is not set.")
                 
             genai.configure(api_key=settings.GEMINI_API_KEY)
-            model = genai.GenerativeModel('gemini-1.5-flash')
+            model = genai.GenerativeModel('gemini-2.5-flash-lite')
             prompt = f"{LLMRouter.SYSTEM_PROMPT}\n\nTranskrip Rapat:\n{transcript}"
             
             response = model.generate_content(prompt)
