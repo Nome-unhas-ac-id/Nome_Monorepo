@@ -1,18 +1,16 @@
 from fastapi import FastAPI
-from celery import Celery
-import os
+from app.api.v1 import transcriptions
+from app.database.session import engine
+from app.models.job_record import Base
 
-app = FastAPI()
+# Buat tabel database secara otomatis saat aplikasi menyala
+Base.metadata.create_all(bind=engine)
 
-# Setup Celery Dummy
-broker_url = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/0")
-celery_app = Celery("worker", broker=broker_url)
+app = FastAPI(title="API Notulen Rapat")
+
+# Daftarkan endpoint yang dibuat di Sprint 2
+app.include_router(transcriptions.router, prefix="/api/v1")
 
 @app.get("/")
-def read_root():
-    return {"status": "Sistem SRS Berjalan!", "message": "FastAPI, Docker, dan Nginx sukses terhubung."}
-
-@app.get("/ping-worker")
-def ping_worker():
-    # Mengetes apakah Redis bisa menerima tugas
-    return {"status": "Task terkirim ke Redis", "broker": broker_url}
+def root():
+    return {"message": "Sistem SRS berjalan dan siap menerima audio."}
