@@ -6,3 +6,4 @@ redis
 sqlalchemy
 pymysql
 pydantic
+groq
