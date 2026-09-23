@@ -20,5 +20,6 @@ class JobRecord(Base):
     llm_provider = Column(String(50), nullable=False)
     status = Column(Enum(JobStatus), default=JobStatus.pending, nullable=False)
     transcript = Column(Text, nullable=True)
+    structured_minutes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

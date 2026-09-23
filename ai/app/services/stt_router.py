@@ -1,5 +1,6 @@
 import os
 from groq import Groq
+from faster_whisper import WhisperModel
 from app.core.config import settings
 
 class STTRouter:
@@ -30,6 +31,22 @@ class STTRouter:
                     if transcription and hasattr(transcription, 'text'):
                         full_transcript.append(transcription.text)
                         
+        elif stt_provider == "local-whisper":
+            print("Initializing local WhisperModel (base, CPU, int8)...")
+            # Inisialisasi model lokal di CPU dengan optimasi int8
+            model = WhisperModel("base", device="cpu", compute_type="int8")
+            
+            for chunk_path in chunk_paths:
+                if not os.path.exists(chunk_path):
+                    continue
+                    
+                print(f"Transcribing {chunk_path} locally...")
+                segments, info = model.transcribe(chunk_path, beam_size=5)
+                
+                # Mengumpulkan hasil dari generator segments
+                for segment in segments:
+                    full_transcript.append(segment.text)
+                    
         else:
             raise NotImplementedError(f"STT Provider '{stt_provider}' is not supported yet.")
             

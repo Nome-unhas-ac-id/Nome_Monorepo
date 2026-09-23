@@ -7,3 +7,6 @@ sqlalchemy
 pymysql
 pydantic
 groq
+google-generativeai
+faster-whisper
+requests

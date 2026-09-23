@@ -5,6 +5,7 @@ from app.database.session import SessionLocal
 from app.models.job_record import JobRecord, JobStatus
 from app.services.audio_processor import AudioProcessor
 from app.services.stt_router import STTRouter
+from app.services.llm_router import LLMRouter
 
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
 
@@ -31,18 +32,23 @@ def process_audio_job(job_id: str):
         # Chunk output directory
         job_output_dir = os.path.join(AUDIO_CHUNK_DIR, job_id)
         
+        # 1. AUDIO PROCESSING (Chunking)
         print(f"Starting audio processing (downsampling & chunking) for {job_id}...")
         chunks = AudioProcessor.process_audio(job.file_path, job_output_dir)
         
+        # 2. SPEECH-TO-TEXT (Transcription)
         print(f"Job {job_id} audio processing completed. Transcribing {len(chunks)} chunks...")
-        
-        # Transcribe using STTRouter
         transcript = STTRouter.transcribe_chunks(chunks, job.stt_provider)
-        
+        job.transcript = transcript
+        db.commit()
         print(f"Job {job_id} transcription completed.")
         
-        # Save transcript to DB and mark as completed
-        job.transcript = transcript
+        # 3. LLM SUMMARIZATION (Meeting Minutes)
+        print(f"Starting LLM summarization for {job_id} using {job.llm_provider}...")
+        structured_minutes = LLMRouter.generate_minutes(transcript, job.llm_provider)
+        
+        # 4. SAVE FINAL RESULT & CLEANUP
+        job.structured_minutes = structured_minutes
         job.status = JobStatus.completed
         db.commit()
         print(f"Job {job_id} marked as COMPLETED in database.")
