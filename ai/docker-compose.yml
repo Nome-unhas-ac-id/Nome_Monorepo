@@ -70,9 +70,21 @@ services:
     networks:
       - srs_network
 
+  ollama:
+    image: ollama/ollama
+    container_name: srs_ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - srs_network
+
 volumes:
   audio_data:
   db_data:
+  ollama_data:
 
 networks:
   srs_network:

@@ -10,3 +10,4 @@ groq
 google-generativeai
 faster-whisper
 requests
+litellm
