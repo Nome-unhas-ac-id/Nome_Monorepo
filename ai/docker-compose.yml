@@ -73,6 +73,8 @@ services:
   ollama:
     image: ollama/ollama
     container_name: srs_ollama
+    profiles:
+      - local  # Aktifkan dengan: docker compose --profile local up -d
     restart: unless-stopped
     ports:
       - "11434:11434"

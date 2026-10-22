@@ -1,6 +1,7 @@
 import os
 import shutil
 import logging
+import requests
 from celery import Celery
 from app.database.session import SessionLocal
 from app.models.job_record import JobRecord, JobStatus
@@ -9,84 +10,123 @@ from app.services.stt_factory import STTFactory
 from app.services.llm_factory import LLMFactory
 from app.core.config import settings
 
-CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
-
-celery_app = Celery("transcription_worker", broker=CELERY_BROKER_URL)
-
-AUDIO_CHUNK_DIR = os.getenv("AUDIO_CHUNK_DIR", "/app/audio_chunks/")
-
 logger = logging.getLogger(__name__)
+
+celery_app = Celery("transcription_worker", broker=settings.CELERY_BROKER_URL)
+
+
+def _dispatch_webhook(webhook_url: str, payload: dict) -> None:
+    """
+    Kirimkan notifikasi hasil job ke webhook_url via HTTP POST.
+    Kegagalan pengiriman tidak akan menggagalkan task Celery.
+    """
+    try:
+        logger.info(f"Dispatching webhook to: {webhook_url}")
+        response = requests.post(
+            webhook_url,
+            json=payload,
+            timeout=10,
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+        logger.info(f"Webhook dispatched successfully. HTTP {response.status_code}")
+    except requests.exceptions.Timeout:
+        logger.warning(f"Webhook dispatch timed out for URL: {webhook_url}")
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"Webhook dispatch failed for URL {webhook_url}: {e}")
+
 
 @celery_app.task(name="process_audio_job")
 def process_audio_job(job_id: str):
     db = SessionLocal()
     job = None
     try:
-        # Get Job from DB
+        # --- 1. Ambil Job dari DB & Tandai sebagai PROCESSING ---
         job = db.query(JobRecord).filter(JobRecord.id == job_id).first()
         if not job:
             logger.error(f"Job {job_id} not found in database.")
             return
 
-        # Update status to processing
         job.status = JobStatus.processing
         db.commit()
         logger.info(f"Job {job_id} is now PROCESSING. file_path: {job.file_path}")
 
-        # Chunk output directory
-        job_output_dir = os.path.join(AUDIO_CHUNK_DIR, job_id)
-        
-        # 1. AUDIO PROCESSING (Chunking)
+        # --- 2. AUDIO PROCESSING (Downsampling & Chunking via FFmpeg) ---
+        job_output_dir = os.path.join(settings.AUDIO_CHUNK_DIR, job_id)
         logger.info(f"Starting audio processing (downsampling & chunking) for {job_id}...")
         chunks = AudioProcessor.process_audio(job.file_path, job_output_dir)
-        
-        # 2. SPEECH-TO-TEXT (Transcription with Fallback)
-        logger.info(f"Job {job_id} audio processing completed. Transcribing {len(chunks)} chunks...")
-        primary_stt = job.stt_provider if job.stt_provider else settings.DEFAULT_STT_PROVIDER
+        logger.info(f"Job {job_id} audio processing completed. {len(chunks)} chunks generated.")
+
+        # --- 3. SPEECH-TO-TEXT (Transcription with Fallback) ---
+        primary_stt = job.stt_provider if job.stt_provider else settings.PRIMARY_STT
         fallback_stt = settings.FALLBACK_STT
-        
+
+        logger.info(f"Transcribing {len(chunks)} chunks [primary={primary_stt}, fallback={fallback_stt}]...")
         transcript = STTFactory.transcribe_with_fallback(
-            chunks, 
-            primary=primary_stt, 
-            fallback=fallback_stt
+            chunks,
+            primary=primary_stt,
+            fallback=fallback_stt,
         )
         job.transcript = transcript
         db.commit()
         logger.info(f"Job {job_id} transcription completed.")
-        
-        # 3. LLM SUMMARIZATION (Meeting Minutes with Fallback)
-        logger.info(f"Starting LLM summarization for {job_id}...")
-        primary_llm = job.llm_provider if job.llm_provider else settings.DEFAULT_LLM_PROVIDER
+
+        # --- 4. LLM SUMMARIZATION (Meeting Minutes with Fallback) ---
+        primary_llm = job.llm_provider if job.llm_provider else settings.PRIMARY_LLM
         fallback_llm = settings.FALLBACK_LLM
-        
+
+        logger.info(f"Starting LLM summarization [primary={primary_llm}, fallback={fallback_llm}]...")
         structured_minutes = LLMFactory.generate_minutes_with_fallback(
-            transcript, 
-            primary_model=primary_llm, 
-            fallback_model=fallback_llm
+            transcript,
+            primary_model=primary_llm,
+            fallback_model=fallback_llm,
         )
-        
-        # 4. SAVE FINAL RESULT & CLEANUP
+
+        # --- 5. SIMPAN HASIL FINAL & CLEANUP ---
         job.structured_minutes = structured_minutes
         job.status = JobStatus.completed
         db.commit()
         logger.info(f"Job {job_id} marked as COMPLETED in database.")
-        
-        # Clean up chunk files to save storage
+
+        # Bersihkan direktori chunk untuk membebaskan storage disk
         if os.path.exists(job_output_dir):
             shutil.rmtree(job_output_dir)
             logger.info(f"Cleaned up chunk directory: {job_output_dir}")
-            
+
+        # --- 6. WEBHOOK DISPATCH (Non-blocking) ---
+        if job.webhook_url:
+            _dispatch_webhook(
+                webhook_url=job.webhook_url,
+                payload={
+                    "job_id": job.id,
+                    "status": job.status.value,
+                    "transcript": job.transcript,
+                    "structured_minutes": job.structured_minutes,
+                },
+            )
+
     except Exception as e:
-        logger.error(f"Error processing job {job_id}: {e}")
+        logger.error(f"Error processing job {job_id}: {e}", exc_info=True)
         db.rollback()
-        # Mark as failed in DB
         if job:
             try:
                 job.status = JobStatus.failed
                 db.commit()
                 logger.info(f"Job {job_id} marked as FAILED in database.")
+
+                # Tetap coba kirim webhook bahkan saat gagal, jika webhook_url tersedia
+                if job.webhook_url:
+                    _dispatch_webhook(
+                        webhook_url=job.webhook_url,
+                        payload={
+                            "job_id": job.id,
+                            "status": JobStatus.failed.value,
+                            "transcript": job.transcript,
+                            "structured_minutes": None,
+                        },
+                    )
             except Exception as update_err:
-                logger.error(f"Failed to update job status to failed: {update_err}")
+                logger.error(f"Failed to update job status to FAILED: {update_err}")
                 db.rollback()
     finally:
         db.close()

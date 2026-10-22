@@ -6,8 +6,9 @@ redis
 sqlalchemy
 pymysql
 pydantic
+requests
 groq
+openai
 google-generativeai
 faster-whisper
-requests
 litellm

@@ -8,9 +8,18 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="API Notulen Rapat")
 
-# Daftarkan endpoint yang dibuat di Sprint 2
-app.include_router(transcriptions.router, prefix="/api/v1")
-app.include_router(health.router, prefix="/api/v1/health", tags=["health"])
+# Router dengan prefix RESTful standar
+app.include_router(
+    transcriptions.router,
+    prefix="/api/v1/transcriptions",
+    tags=["transcriptions"],
+)
+app.include_router(
+    health.router,
+    prefix="/api/v1/health",
+    tags=["health"],
+)
+
 
 @app.get("/")
 def root():

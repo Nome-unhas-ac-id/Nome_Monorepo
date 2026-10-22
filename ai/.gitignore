@@ -1,5 +1,34 @@
+# --- Secrets & Local Config ---
 .env
+
+# --- Python Cache ---
 __pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# --- Celery ---
 celerybeat-schedule
-audio_chunks/*
-audio_data/*
+celerybeat.pid
+
+# --- Audio Storage (runtime data, not source code) ---
+audio_chunks/
+audio_data/
+
+# --- Virtualenv ---
+venv/
+.venv/
+env/
+.env/
+
+# --- IDE & OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Build Artifacts ---
+dist/
+build/
+*.egg-info/
