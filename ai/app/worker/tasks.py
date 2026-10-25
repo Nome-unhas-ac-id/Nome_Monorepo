@@ -1,5 +1,8 @@
 import os
+import hmac
+import json
 import shutil
+import hashlib
 import logging
 import requests
 from celery import Celery
@@ -19,14 +22,32 @@ def _dispatch_webhook(webhook_url: str, payload: dict) -> None:
     """
     Kirimkan notifikasi hasil job ke webhook_url via HTTP POST.
     Kegagalan pengiriman tidak akan menggagalkan task Celery.
+    Jika WEBHOOK_SECRET dikonfigurasi, header X-Webhook-Signature (HMAC SHA-256)
+    akan disertakan agar penerima dapat memverifikasi keaslian payload.
     """
     try:
         logger.info(f"Dispatching webhook to: {webhook_url}")
+
+        # Serialisasi payload ke raw bytes agar body yang dikirim
+        # identik dengan body yang digunakan untuk menghitung signature.
+        raw_payload = json.dumps(payload).encode("utf-8")
+
+        headers = {"Content-Type": "application/json"}
+
+        # Tambahkan HMAC SHA-256 signature jika secret dikonfigurasi.
+        if settings.WEBHOOK_SECRET:
+            signature = hmac.new(
+                settings.WEBHOOK_SECRET.encode("utf-8"),
+                raw_payload,
+                hashlib.sha256,
+            ).hexdigest()
+            headers["X-Webhook-Signature"] = signature
+
         response = requests.post(
             webhook_url,
-            json=payload,
+            data=raw_payload,
             timeout=10,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
         )
         response.raise_for_status()
         logger.info(f"Webhook dispatched successfully. HTTP {response.status_code}")
@@ -121,8 +142,7 @@ def process_audio_job(job_id: str):
                         payload={
                             "job_id": job.id,
                             "status": JobStatus.failed.value,
-                            "transcript": job.transcript,
-                            "structured_minutes": None,
+                            "error": str(e),
                         },
                     )
             except Exception as update_err:

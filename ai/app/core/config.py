@@ -32,4 +32,7 @@ class Settings:
     AUDIO_DIR: str = os.getenv("AUDIO_DIR", "/app/audio_data/")
     AUDIO_CHUNK_DIR: str = os.getenv("AUDIO_CHUNK_DIR", "/app/audio_chunks/")
 
+    # --- Webhook Security ---
+    WEBHOOK_SECRET: str | None = os.getenv("WEBHOOK_SECRET", None)
+
 settings = Settings()
