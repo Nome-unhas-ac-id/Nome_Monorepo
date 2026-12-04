@@ -1,0 +1,1678 @@
+{
+  "info": {
+    "name": "API Notulensi Rapat Otomatis (Backend Laravel)",
+    "description": "Backend sistem notulensi rapat otomatis berbasis AI.\n\n**Cara pakai cepat**\n1. Isi variabel `base_url` (default http://localhost:8000).\n2. Jalankan **Auth > Register** (akun baru) atau **Auth > Login**; token tersimpan otomatis.\n3. Jalankan **Memo > Buat memo**; `memo_id` tersimpan otomatis.\n4. Upload audio, polling status, lalu preview/export.\n\n**Format respons seragam**\n```json\n{ \"success\": true, \"message\": \"...\", \"data\": {}, \"errors\": null }\n```\nSaat gagal `success` = false, `data` = null, dan `errors` berisi detail validasi (bila ada).\n\n**Status memo:** draft, pending, processing, completed, failed.\n**Role pengguna:** admin, operator, verifier.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({ key: 'Accept', value: 'application/json' });",
+          "pm.request.headers.upsert({ key: 'ngrok-skip-browser-warning', value: '69420' });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "memo_id",
+      "value": ""
+    },
+    {
+      "key": "webhook_token",
+      "value": "ISI_DENGAN_NOME_WEBHOOK_TOKEN"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "description": "Register dan Login mengembalikan token Bearer (berlaku 7 hari). Token otomatis disimpan ke variabel `token`.",
+      "item": [
+        {
+          "name": "Register (daftar akun)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Mendaftarkan akun baru. Role selalu `operator` (tidak bisa diisi dari request). Setelah berhasil, token langsung dikembalikan seperti login dan otomatis disimpan ke variabel `token`.\n\n- `password`: minimal 8 karakter, harus mengandung huruf dan angka, dan harus sama dengan `password_confirmation`.\n- `registration_code`: wajib hanya bila server mengaktifkan kode pendaftaran. Hapus field ini bila tidak dipakai.\n- Dibatasi 10 pendaftaran per jam per IP.\n- Server dapat menutup pendaftaran (403).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Siti Rahma\",\n  \"email\": \"siti@test.com\",\n  \"password\": \"rahasia123\",\n  \"password_confirmation\": \"rahasia123\",\n  \"registration_code\": \"ISI_BILA_DIWAJIBKAN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Pendaftaran berhasil', () => pm.response.to.have.status(201));",
+                  "if (json.success && json.data && json.data.token) {",
+                  "  pm.collectionVariables.set('token', json.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 Berhasil",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Pendaftaran berhasil.\",\n  \"data\": {\n    \"token\": \"2|abcdef...\",\n    \"token_type\": \"Bearer\",\n    \"expires_at\": \"2026-11-19T08:00:00.000000Z\",\n    \"user\": {\n      \"id\": 2,\n      \"name\": \"Siti Rahma\",\n      \"email\": \"siti@test.com\",\n      \"role\": \"operator\"\n    }\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "register"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Validasi gagal",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"email\": [\n      \"Email sudah terdaftar.\"\n    ],\n    \"password\": [\n      \"Konfirmasi password tidak cocok.\"\n    ],\n    \"registration_code\": [\n      \"Kode pendaftaran salah.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "register"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "403 Pendaftaran ditutup",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Pendaftaran akun sedang ditutup.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "register"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "429 Terlalu banyak pendaftaran",
+              "status": "Too Many Requests",
+              "code": 429,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Terlalu banyak pendaftaran dari alamat ini. Coba lagi nanti.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/register",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "register"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login dengan email dan password. Dibatasi 5 percobaan/menit per email+IP.\n\n**Respons sukses:** `data.token`, `data.token_type`, `data.expires_at`, `data.user`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@test.com\",\n  \"password\": \"password123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Login berhasil', () => pm.response.to.have.status(200));",
+                  "if (json.success && json.data && json.data.token) {",
+                  "  pm.collectionVariables.set('token', json.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Login berhasil.\",\n  \"data\": {\n    \"token\": \"1|abcdef...\",\n    \"token_type\": \"Bearer\",\n    \"expires_at\": \"2026-11-10T08:00:00.000000Z\",\n    \"user\": {\n      \"id\": 1,\n      \"name\": \"Admin\",\n      \"email\": \"admin@test.com\",\n      \"role\": \"admin\"\n    }\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "login"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "401 Password salah",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Email atau password salah.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "login"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Validasi gagal",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"email\": [\n      \"Email wajib diisi.\"\n    ],\n    \"password\": [\n      \"Password wajib diisi.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "login"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "429 Terlalu banyak percobaan",
+              "status": "Too Many Requests",
+              "code": 429,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Terlalu banyak percobaan login. Coba lagi beberapa saat lagi.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/login",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "login"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me (data pengguna login)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Data pengguna pemilik token."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Data pengguna berhasil diambil.\",\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"Admin\",\n    \"email\": \"admin@test.com\",\n    \"role\": \"admin\"\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "me"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "401 Belum login / token tidak valid",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda belum login atau sesi telah berakhir.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "me"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Mencabut token yang sedang dipakai. Token tidak bisa dipakai lagi setelah ini."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Logout berhasil.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/logout",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "logout"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Memo",
+      "description": "CRUD notulen. Admin melihat semua memo, pengguna lain hanya memo miliknya. ID memo berupa UUID.",
+      "item": [
+        {
+          "name": "Daftar memo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos?per_page=15&page=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "inovasi",
+                  "disabled": true
+                },
+                {
+                  "key": "date_from",
+                  "value": "2026-11-01",
+                  "disabled": true
+                },
+                {
+                  "key": "date_to",
+                  "value": "2026-11-30",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "completed",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "15"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Pencarian (judul, lokasi, pimpinan, notulis), filter tanggal rapat & status, dan pagination. Semua parameter opsional.\n\n`per_page`: 1-50 (default 15). `status`: draft | pending | processing | completed | failed.\n\nDi daftar, `summary_text` dan `ai_raw_json` tidak disertakan."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar memo berhasil diambil.\",\n  \"data\": {\n    \"items\": [\n      {\n        \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"user_id\": 1,\n        \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n        \"meeting_date\": \"2026-11-10\",\n        \"meeting_time\": \"09:30:00\",\n        \"location\": \"Ruang Rapat Brida\",\n        \"leader_name\": \"Dr. Andi Pratama\",\n        \"notetaker_name\": \"Siti Rahma\",\n        \"status\": \"draft\",\n        \"error_message\": null,\n        \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n        \"updated_at\": \"2026-11-03T08:00:00.000000Z\"\n      }\n    ],\n    \"meta\": {\n      \"current_page\": 1,\n      \"per_page\": 15,\n      \"total\": 1,\n      \"last_page\": 1\n    }\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos?per_page=15&page=1",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos"
+                  ],
+                  "query": [
+                    {
+                      "key": "search",
+                      "value": "inovasi",
+                      "disabled": true
+                    },
+                    {
+                      "key": "date_from",
+                      "value": "2026-11-01",
+                      "disabled": true
+                    },
+                    {
+                      "key": "date_to",
+                      "value": "2026-11-30",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "15"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Filter tidak valid",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"date_to\": [\n      \"The date to field must be a date after or equal to date from.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos?per_page=15&page=1",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos"
+                  ],
+                  "query": [
+                    {
+                      "key": "search",
+                      "value": "inovasi",
+                      "disabled": true
+                    },
+                    {
+                      "key": "date_from",
+                      "value": "2026-11-01",
+                      "disabled": true
+                    },
+                    {
+                      "key": "date_to",
+                      "value": "2026-11-30",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "completed",
+                      "disabled": true
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "15"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buat memo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/memos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos"
+              ]
+            },
+            "description": "Membuat memo baru berstatus `draft`, beserta surat (opsional) dan daftar hadir (opsional).\n\n- `title`, `meeting_date` wajib.\n- `meeting_time` format `HH:MM`.\n- `attendees[].source`: `manual` (default) atau `sigap_sync`.\n\nID memo otomatis disimpan ke variabel `memo_id`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n  \"meeting_date\": \"2026-11-10\",\n  \"meeting_time\": \"09:30\",\n  \"location\": \"Ruang Rapat Brida\",\n  \"leader_name\": \"Dr. Andi Pratama\",\n  \"notetaker_name\": \"Siti Rahma\",\n  \"letter\": {\n    \"letter_number\": \"005/123/Brida/XI/2026\",\n    \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n    \"letter_date\": \"2026-11-05\",\n    \"recipient\": \"Kepala Dinas Terkait\",\n    \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n    \"signer_name\": \"Dr. Andi Pratama\",\n    \"signer_position\": \"Kepala Brida\",\n    \"signer_rank\": \"Pembina Utama Muda\"\n  },\n  \"attendees\": [\n    {\n      \"name\": \"Budi Santoso\",\n      \"agency_or_position\": \"Dinas Kominfo\",\n      \"source\": \"manual\"\n    },\n    {\n      \"name\": \"Rina Wulandari\",\n      \"agency_or_position\": \"Bappeda\",\n      \"source\": \"manual\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Memo dibuat', () => pm.response.to.have.status(201));",
+                  "if (json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('memo_id', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "201 Dibuat",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil dibuat.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Validasi gagal",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"title\": [\n      \"Judul rapat wajib diisi.\"\n    ],\n    \"meeting_date\": [\n      \"Tanggal rapat wajib diisi.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail memo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}"
+              ]
+            },
+            "description": "Detail memo beserta `letter`, `attendees`, dan `latest_audio_job`."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Detail memo berhasil diambil.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"latest_audio_job\": null\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ubah memo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}"
+              ]
+            },
+            "description": "Hanya field yang dikirim yang diubah (boleh sebagian).\n\n- `summary_text`: ringkasan hasil edit operator (HTML).\n- `letter`: objek surat; kirim `null` untuk menghapus surat.\n- `attendees`: bila dikirim, **menggantikan seluruh** daftar hadir lama.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Rapat Koordinasi Inovasi Daerah (Revisi)\",\n  \"summary_text\": \"<p>Ringkasan hasil koreksi operator.</p>\",\n  \"attendees\": [\n    {\n      \"name\": \"Budi Santoso\",\n      \"agency_or_position\": \"Dinas Kominfo\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil diperbarui.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hapus memo",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}"
+              ]
+            },
+            "description": "Menghapus memo beserta surat, daftar hadir, dan audio job. Tidak bisa dibatalkan."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil dihapus.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Audio & Proses AI",
+      "description": "Alur: upload audio -> Nome memproses (transkrip + ringkasan) -> webhook mengisi hasil -> status `completed`. Frontend cukup polling endpoint status.",
+      "item": [
+        {
+          "name": "Upload audio",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/upload-audio",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "upload-audio"
+              ]
+            },
+            "description": "Unggah rekaman (form-data, field `audio`). Format: mp3, wav, m4a, ogg. Maksimal 100 MB.\n\nSetelah berhasil, status memo menjadi `processing`. Proses AI berjalan di latar belakang, gunakan endpoint **Status** untuk polling.\n\nMemo yang sedang `pending`/`processing` menolak upload baru (409). Memo `completed` atau `failed` boleh diunggah ulang.\n\n**Catatan Postman:** pilih file pada kolom `audio` di tab Body.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "audio",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "202 Diterima",
+              "status": "Accepted",
+              "code": 202,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Audio diterima dan sedang diproses.\",\n  \"data\": {\n    \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"job_id\": \"b1f6e0c2-...\",\n    \"status\": \"processing\"\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/upload-audio",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "upload-audio"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "409 Sedang diproses",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo sedang diproses. Tunggu sampai selesai.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/upload-audio",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "upload-audio"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 File tidak valid",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"audio\": [\n      \"Format audio harus mp3, wav, m4a, atau ogg.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/upload-audio",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "upload-audio"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "502 Layanan AI tidak terjangkau",
+              "status": "Bad Gateway",
+              "code": 502,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Tidak dapat terhubung ke layanan AI.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/upload-audio",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "upload-audio"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status pemrosesan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "status"
+              ]
+            },
+            "description": "Untuk polling (disarankan tiap 5-10 detik) sampai `status` = `completed` atau `failed`.\n\n`has_summary` menunjukkan apakah ringkasan sudah terisi."
+          },
+          "response": [
+            {
+              "name": "200 Sedang diproses",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status berhasil diambil.\",\n  \"data\": {\n    \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"status\": \"processing\",\n    \"error_message\": null,\n    \"has_summary\": false,\n    \"audio_job\": {\n      \"job_id\": \"b1f6e0c2-...\",\n      \"status\": \"processing\",\n      \"file_size\": 5242880,\n      \"updated_at\": \"2026-11-03T08:05:00.000000Z\"\n    }\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/status",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "status"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "200 Gagal",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Status berhasil diambil.\",\n  \"data\": {\n    \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"status\": \"failed\",\n    \"error_message\": \"Pemrosesan AI gagal. Silakan unggah ulang audio.\",\n    \"has_summary\": false,\n    \"audio_job\": {\n      \"job_id\": \"b1f6e0c2-...\",\n      \"status\": \"failed\",\n      \"file_size\": 5242880,\n      \"updated_at\": \"2026-11-03T08:20:00.000000Z\"\n    }\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/status",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "status"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Preview & Export",
+      "description": "Preview untuk editor frontend, serta unduh PDF/DOCX. Export hanya untuk memo berstatus `completed`.",
+      "item": [
+        {
+          "name": "Preview (untuk editor)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/preview",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "preview"
+              ]
+            },
+            "description": "Data lengkap untuk tampilan editor, berlaku untuk status apa pun. `summary_html` sudah dibersihkan dari tag berbahaya. `can_export` bernilai true bila memo `completed`."
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Preview memo berhasil diambil.\",\n  \"data\": {\n    \"memo\": {\n      \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n      \"meeting_date\": \"2026-11-10\",\n      \"meeting_date_label\": \"Selasa, 10 November 2026\",\n      \"meeting_time\": \"09:30\",\n      \"meeting_time_label\": \"09:30 WITA\",\n      \"location\": \"Ruang Rapat Brida\",\n      \"leader_name\": \"Dr. Andi Pratama\",\n      \"notetaker_name\": \"Siti Rahma\",\n      \"status\": \"completed\",\n      \"error_message\": null\n    },\n    \"letter\": {\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"letter_date_label\": \"Kamis, 05 November 2026\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"no\": 1,\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"summary_html\": \"<h2>Ringkasan</h2><ul><li>Poin pertama</li></ul>\",\n    \"transcript\": \"halo semua ...\",\n    \"can_export\": true\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/preview",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "preview"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export PDF",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/export/pdf",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "export",
+                "pdf"
+              ]
+            },
+            "description": "Mengunduh PDF (surat pengantar, notulen, daftar hadir). Respons berupa **berkas biner**, bukan JSON, kecuali terjadi error.\n\nDi Postman gunakan tombol **Send and Download**."
+          },
+          "response": [
+            {
+              "name": "409 Belum selesai",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo belum selesai diproses, belum dapat diekspor.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/pdf",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "pdf"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/pdf",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "pdf"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export DOCX",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/export/docx",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "export",
+                "docx"
+              ]
+            },
+            "description": "Mengunduh DOCX dari template. Respons berupa **berkas biner**, kecuali terjadi error. Gunakan **Send and Download**."
+          },
+          "response": [
+            {
+              "name": "409 Belum selesai",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo belum selesai diproses, belum dapat diekspor.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/docx",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "docx"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "500 Template tidak ada",
+              "status": "Internal Server Error",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Template DOCX belum tersedia di server.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/docx",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "docx"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Webhook (internal, untuk testing)",
+      "description": "Endpoint ini dipanggil oleh **Nome (AI)**, bukan oleh frontend. Disediakan untuk simulasi saat testing. Diamankan dengan token di query (`?token=`) atau header `X-Webhook-Signature` (HMAC SHA-256 dari raw body).",
+      "item": [
+        {
+          "name": "Callback Nome (simulasi)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "webhooks",
+                "nome-callback"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{webhook_token}}"
+                }
+              ]
+            },
+            "description": "Simulasi hasil dari Nome. Pastikan ada AudioJob dengan `job_id` yang sama dan berstatus `processing`.\n\n`status`: pending | processing | completed | failed. `structured_minutes` berformat Markdown dan dikonversi ke HTML pada `summary_text`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"job_id\": \"test-123\",\n  \"status\": \"completed\",\n  \"transcript\": \"halo semua\",\n  \"structured_minutes\": \"## Ringkasan\\n- Poin pertama\\n- Poin kedua\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook berhasil diproses.\",\n  \"data\": {\n    \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"status\": \"completed\"\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "nome-callback"
+                  ],
+                  "query": [
+                    {
+                      "key": "token",
+                      "value": "{{webhook_token}}"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "200 Sudah diproses",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Webhook sudah pernah diproses.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "nome-callback"
+                  ],
+                  "query": [
+                    {
+                      "key": "token",
+                      "value": "{{webhook_token}}"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "401 Token salah",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Webhook tidak sah.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "nome-callback"
+                  ],
+                  "query": [
+                    {
+                      "key": "token",
+                      "value": "{{webhook_token}}"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Job tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Job tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "nome-callback"
+                  ],
+                  "query": [
+                    {
+                      "key": "token",
+                      "value": "{{webhook_token}}"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Payload tidak valid",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Payload webhook tidak valid.\",\n  \"data\": null,\n  \"errors\": {\n    \"job_id\": [\n      \"The job id field is required.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/webhooks/nome-callback?token={{webhook_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "webhooks",
+                    "nome-callback"
+                  ],
+                  "query": [
+                    {
+                      "key": "token",
+                      "value": "{{webhook_token}}"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
