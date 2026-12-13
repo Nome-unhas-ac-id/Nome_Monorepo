@@ -17,6 +17,8 @@ class UpdateMemoRequest extends ApiFormRequest
             'title'          => ['sometimes', 'required', 'string', 'max:255'],
             'meeting_date'   => ['sometimes', 'required', 'date'],
             'meeting_time'   => ['sometimes', 'nullable', 'date_format:H:i'],
+            'meeting_end_time' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'agenda'           => ['sometimes', 'nullable', 'string', 'max:5000'],
             'location'       => ['sometimes', 'nullable', 'string', 'max:255'],
             'leader_name'    => ['sometimes', 'nullable', 'string', 'max:255'],
             'notetaker_name' => ['sometimes', 'nullable', 'string', 'max:255'],

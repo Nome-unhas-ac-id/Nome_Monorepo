@@ -72,6 +72,10 @@ class GenerateDocxTemplate extends Command
             $this->infoRow($infoTable, 'Tempat', '${location}');
             $this->infoRow($infoTable, 'Pimpinan Rapat', '${leader_name}');
             $this->infoRow($infoTable, 'Notulis', '${notetaker_name}');
+            
+            $section->addTextBreak();
+            $section->addText('Agenda Pembahasan', ['bold' => true]);
+            $section->addText('${agenda}');
 
             $section->addTextBreak();
             $section->addText('Ringkasan Rapat', ['bold' => true]);

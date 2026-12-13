@@ -99,6 +99,7 @@ class ExportController extends Controller
                 'location'               => $m['location'] ?? '-',
                 'leader_name'            => $m['leader_name'] ?? '-',
                 'notetaker_name'         => $m['notetaker_name'] ?? '-',
+                'agenda'                 => $m['agenda'] ?? '-',
                 'letter_number'          => $l['letter_number'] ?? '-',
                 'letter_subject'         => $l['subject'] ?? '-',
                 'letter_date'            => $l['letter_date_label'] ?? '',
@@ -153,6 +154,48 @@ class ExportController extends Controller
             Log::error('ExportController@exportDocx gagal', ['error' => $e->getMessage()]);
 
             return $this->error('Gagal membuat DOCX.', 500);
+        }
+    }
+
+    /**
+     * Ekspor memo ke Markdown.
+     */
+    public function exportMarkdown(Request $request, MemoExportService $export, string $id): Response
+    {
+        return $this->downloadAsText($request, $export, $id, 'md');
+    }
+
+    /**
+     * Ekspor memo ke teks biasa.
+     */
+    public function exportPlainText(Request $request, MemoExportService $export, string $id): Response
+    {
+        return $this->downloadAsText($request, $export, $id, 'txt');
+    }
+
+    /**
+     * Susun dan kirim berkas teks (md atau txt) untuk memo yang sudah selesai.
+     */
+    private function downloadAsText(Request $request, MemoExportService $export, string $id, string $format): Response
+    {
+        try {
+            $memo = $this->resolveExportable($request, $id);
+
+            if ($memo instanceof JsonResponse) {
+                return $memo;
+            }
+
+            $content = $format === 'md' ? $export->toMarkdown($memo) : $export->toPlainText($memo);
+            $mime    = $format === 'md' ? 'text/markdown' : 'text/plain';
+
+            return response($content, 200, [
+                'Content-Type'        => "{$mime}; charset=UTF-8",
+                'Content-Disposition' => 'attachment; filename="'.$export->fileName($memo, $format).'"',
+            ]);
+        } catch (Throwable $e) {
+            Log::error("ExportController download {$format} gagal", ['error' => $e->getMessage()]);
+
+            return $this->error('Gagal membuat berkas.', 500);
         }
     }
 

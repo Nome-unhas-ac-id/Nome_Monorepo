@@ -11,6 +11,7 @@ use App\Models\Memo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -37,6 +38,8 @@ class MemoController extends Controller
             ]);
 
             $paginator = $this->accessibleMemos($request)
+                ->with('letter:id,memo_id,letter_number')
+                ->withCount('attendees')
                 ->search($filters['search'] ?? null)
                 ->meetingBetween($filters['date_from'] ?? null, $filters['date_to'] ?? null)
                 ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
@@ -44,8 +47,15 @@ class MemoController extends Controller
                 ->latest('created_at')
                 ->paginate($filters['per_page'] ?? 15);
 
-            // Kolom besar tidak ditampilkan di daftar
-            $items = $paginator->getCollection()->makeHidden(['summary_text', 'ai_raw_json'])->values();
+            // Kolom besar disembunyikan; diganti nomor surat, jumlah peserta, dan cuplikan ringkasan
+            $items = $paginator->getCollection()
+                ->map(function (Memo $memo): Memo {
+                    $memo->setAttribute('letter_number', $memo->letter?->letter_number);
+                    $memo->setAttribute('summary_excerpt', $this->excerpt($memo->summary_text));
+
+                    return $memo->makeHidden(['summary_text', 'ai_raw_json', 'letter']);
+                })
+                ->values();
 
             return $this->success([
                 'items' => $items,
@@ -72,6 +82,10 @@ class MemoController extends Controller
     {
         try {
             $data = $request->validated();
+
+            if ($this->endNotAfterStart($data['meeting_time'] ?? null, $data['meeting_end_time'] ?? null)) {
+                return $this->error('Validasi gagal.', 422, ['meeting_end_time' => ['Jam selesai harus setelah jam mulai.']]);
+            }
 
             $memo = DB::transaction(function () use ($data, $request): Memo {
                 $memo = Memo::create([
@@ -134,6 +148,13 @@ class MemoController extends Controller
             }
 
             $data = $request->validated();
+
+            $start = array_key_exists('meeting_time', $data) ? $data['meeting_time'] : $memo->meeting_time;
+            $end   = array_key_exists('meeting_end_time', $data) ? $data['meeting_end_time'] : $memo->meeting_end_time;
+
+            if ($this->endNotAfterStart($start, $end)) {
+                return $this->error('Validasi gagal.', 422, ['meeting_end_time' => ['Jam selesai harus setelah jam mulai.']]);
+            }
 
             DB::transaction(function () use ($memo, $data): void {
                 $memo->update(Arr::except($data, ['letter', 'attendees']));
@@ -208,5 +229,34 @@ class MemoController extends Controller
         if ($rows !== []) {
             $memo->attendees()->createMany($rows);
         }
+    }
+
+    /**
+     * True bila jam selesai tidak setelah jam mulai (keduanya terisi, format HH:MM atau HH:MM:SS).
+     * Rapat yang melewati tengah malam tidak didukung.
+     */
+    private function endNotAfterStart(?string $start, ?string $end): bool
+    {
+        if ($start === null || $start === '' || $end === null || $end === '') {
+            return false;
+        }
+
+        return substr($end, 0, 5) <= substr($start, 0, 5);
+    }
+
+    /**
+     * Cuplikan teks polos dari ringkasan HTML (untuk tampilan daftar).
+     */
+    private function excerpt(?string $html, int $limit = 160): ?string
+    {
+        if ($html === null || trim($html) === '') {
+            return null;
+        }
+
+        $spaced = preg_replace('/<\/(p|li|h[1-6]|div|tr|td|th)>|<br\s*\/?>/i', ' ', $html) ?? $html;
+        $text   = html_entity_decode(strip_tags($spaced), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text   = trim((string) preg_replace('/\s+/u', ' ', $text));
+
+        return $text === '' ? null : Str::limit($text, $limit);
     }
 }

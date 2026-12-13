@@ -69,6 +69,10 @@
     <tr><td>Pimpinan Rapat</td><td>:</td><td>{{ $m['leader_name'] ?? '-' }}</td></tr>
     <tr><td>Notulis</td><td>:</td><td>{{ $m['notetaker_name'] ?? '-' }}</td></tr>
 </table>
+@if (! empty($m['agenda']))
+    <h2>Agenda Pembahasan</h2>
+    <p style="text-align: justify;">{!! nl2br(e($m['agenda'])) !!}</p>
+@endif
 
 <h2>Ringkasan Rapat</h2>
 @if ($data['summary_html'] !== '')

@@ -25,8 +25,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/memos/{id}/preview', [ExportController::class, 'preview']);
     Route::get('/memos/{id}/export/pdf', [ExportController::class, 'exportPdf']);
     Route::get('/memos/{id}/export/docx', [ExportController::class, 'exportDocx']);
+    Route::get('/memos/{id}/export/md', [ExportController::class, 'exportMarkdown']);
+    Route::get('/memos/{id}/export/txt', [ExportController::class, 'exportPlainText']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
+    Route::put('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:password');
 });
 
 // Login (publik, dibatasi percobaannya)

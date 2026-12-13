@@ -47,7 +47,7 @@
   "item": [
     {
       "name": "1. Auth",
-      "description": "Register dan Login mengembalikan token Bearer (berlaku 7 hari). Token otomatis disimpan ke variabel `token`.",
+      "description": "Register dan Login mengembalikan token Bearer (berlaku 7 hari) dan otomatis disimpan ke variabel `token`. Ubah nama dan ganti password memerlukan token.",
       "item": [
         {
           "name": "Register (daftar akun)",
@@ -457,6 +457,272 @@
           ]
         },
         {
+          "name": "Ubah nama (profil)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/auth/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "profile"
+              ]
+            },
+            "description": "Mengubah **nama** pengguna yang sedang login. Email dan role tidak dapat diubah lewat endpoint ini (field lain pada request diabaikan).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Siti Rahma\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Profil berhasil diperbarui.\",\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"Siti Rahma\",\n    \"email\": \"siti@test.com\",\n    \"role\": \"operator\"\n  },\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "profile"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Validasi gagal",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"name\": [\n      \"Nama wajib diisi.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "profile"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "401 Belum login",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Anda belum login atau sesi telah berakhir.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/profile",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "profile"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ganti password",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/auth/password",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "password"
+              ]
+            },
+            "description": "Mengganti password pengguna yang sedang login.\n\n- `current_password`: password saat ini (wajib benar).\n- `password`: minimal 8 karakter, berisi huruf dan angka, maksimal 72 karakter, **harus berbeda** dari password saat ini, dan sama dengan `password_confirmation`.\n- Setelah berhasil, **token di perangkat lain dicabut** (perlu login ulang), sedangkan token yang sedang dipakai tetap berlaku.\n- Dibatasi 5 percobaan per menit per pengguna.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"rahasia123\",\n  \"password\": \"passbaru456\",\n  \"password_confirmation\": \"passbaru456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Berhasil",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Password berhasil diubah. Perangkat lain perlu login ulang.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/password",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "password"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Password saat ini salah",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"current_password\": [\n      \"Password saat ini salah.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/password",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "password"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Password baru tidak valid",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"password\": [\n      \"Password baru harus berbeda dari password saat ini.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/password",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "password"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "429 Terlalu banyak percobaan",
+              "status": "Too Many Requests",
+              "code": 429,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Terlalu banyak percobaan. Coba lagi beberapa saat lagi.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/auth/password",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "auth",
+                    "password"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
           "name": "Logout",
           "request": {
             "method": "POST",
@@ -556,7 +822,7 @@
                 }
               ]
             },
-            "description": "Pencarian (judul, lokasi, pimpinan, notulis), filter tanggal rapat & status, dan pagination. Semua parameter opsional.\n\n`per_page`: 1-50 (default 15). `status`: draft | pending | processing | completed | failed.\n\nDi daftar, `summary_text` dan `ai_raw_json` tidak disertakan."
+            "description": "Pencarian (judul, lokasi, pimpinan, notulis), filter rentang tanggal rapat & status, dan pagination. Semua parameter opsional.\n\n`per_page`: 1-50 (default 15). `status`: draft | pending | processing | completed | failed.\n\nSetiap item memuat tambahan **`letter_number`** (nomor surat, null bila tidak ada surat), **`attendees_count`** (jumlah peserta), dan **`summary_excerpt`** (cuplikan ringkasan teks polos, maksimal sekitar 160 karakter, null bila belum ada ringkasan). `summary_text`, `ai_raw_json`, dan objek `letter` tidak disertakan pada daftar."
           },
           "response": [
             {
@@ -569,7 +835,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar memo berhasil diambil.\",\n  \"data\": {\n    \"items\": [\n      {\n        \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"user_id\": 1,\n        \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n        \"meeting_date\": \"2026-11-10\",\n        \"meeting_time\": \"09:30:00\",\n        \"location\": \"Ruang Rapat Brida\",\n        \"leader_name\": \"Dr. Andi Pratama\",\n        \"notetaker_name\": \"Siti Rahma\",\n        \"status\": \"draft\",\n        \"error_message\": null,\n        \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n        \"updated_at\": \"2026-11-03T08:00:00.000000Z\"\n      }\n    ],\n    \"meta\": {\n      \"current_page\": 1,\n      \"per_page\": 15,\n      \"total\": 1,\n      \"last_page\": 1\n    }\n  },\n  \"errors\": null\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Daftar memo berhasil diambil.\",\n  \"data\": {\n    \"items\": [\n      {\n        \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"user_id\": 1,\n        \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n        \"meeting_date\": \"2026-11-10\",\n        \"meeting_time\": \"09:30:00\",\n        \"meeting_end_time\": \"11:00:00\",\n        \"location\": \"Ruang Rapat Brida\",\n        \"leader_name\": \"Dr. Andi Pratama\",\n        \"notetaker_name\": \"Siti Rahma\",\n        \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n        \"status\": \"completed\",\n        \"error_message\": null,\n        \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n        \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n        \"letter_number\": \"005/123/Brida/XI/2026\",\n        \"attendees_count\": 2,\n        \"summary_excerpt\": \"Ringkasan Rapat Rapat membahas kesiapan pelaporan inovasi daerah tahun 2026. Poin Pembahasan Dua puluh indikator inovasi harus dipenuhi sebelum dokumen dinyatakan...\"\n      }\n    ],\n    \"meta\": {\n      \"current_page\": 1,\n      \"per_page\": 15,\n      \"total\": 1,\n      \"last_page\": 1\n    }\n  },\n  \"errors\": null\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "GET",
@@ -695,10 +961,10 @@
                 "memos"
               ]
             },
-            "description": "Membuat memo baru berstatus `draft`, beserta surat (opsional) dan daftar hadir (opsional).\n\n- `title`, `meeting_date` wajib.\n- `meeting_time` format `HH:MM`.\n- `attendees[].source`: `manual` (default) atau `sigap_sync`.\n\nID memo otomatis disimpan ke variabel `memo_id`.",
+            "description": "Membuat memo baru berstatus `draft`, beserta surat (opsional) dan daftar hadir (opsional).\n\n- `title`, `meeting_date` wajib.\n- `meeting_time` dan `meeting_end_time` berformat `HH:MM`. Bila keduanya diisi, **jam selesai harus setelah jam mulai** (422).\n- `agenda`: teks bebas, maksimal 5000 karakter.\n- `attendees[].source`: `manual` (default) atau `sigap_sync`.\n\nID memo otomatis disimpan ke variabel `memo_id`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n  \"meeting_date\": \"2026-11-10\",\n  \"meeting_time\": \"09:30\",\n  \"location\": \"Ruang Rapat Brida\",\n  \"leader_name\": \"Dr. Andi Pratama\",\n  \"notetaker_name\": \"Siti Rahma\",\n  \"letter\": {\n    \"letter_number\": \"005/123/Brida/XI/2026\",\n    \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n    \"letter_date\": \"2026-11-05\",\n    \"recipient\": \"Kepala Dinas Terkait\",\n    \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n    \"signer_name\": \"Dr. Andi Pratama\",\n    \"signer_position\": \"Kepala Brida\",\n    \"signer_rank\": \"Pembina Utama Muda\"\n  },\n  \"attendees\": [\n    {\n      \"name\": \"Budi Santoso\",\n      \"agency_or_position\": \"Dinas Kominfo\",\n      \"source\": \"manual\"\n    },\n    {\n      \"name\": \"Rina Wulandari\",\n      \"agency_or_position\": \"Bappeda\",\n      \"source\": \"manual\"\n    }\n  ]\n}",
+              "raw": "{\n  \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n  \"meeting_date\": \"2026-11-10\",\n  \"meeting_time\": \"09:30\",\n  \"meeting_end_time\": \"11:00\",\n  \"location\": \"Ruang Rapat Brida\",\n  \"leader_name\": \"Dr. Andi Pratama\",\n  \"notetaker_name\": \"Siti Rahma\",\n  \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n  \"letter\": {\n    \"letter_number\": \"005/123/Brida/XI/2026\",\n    \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n    \"letter_date\": \"2026-11-05\",\n    \"recipient\": \"Kepala Dinas Terkait\",\n    \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n    \"signer_name\": \"Dr. Andi Pratama\",\n    \"signer_position\": \"Kepala Brida\",\n    \"signer_rank\": \"Pembina Utama Muda\"\n  },\n  \"attendees\": [\n    {\n      \"name\": \"Budi Santoso\",\n      \"agency_or_position\": \"Dinas Kominfo\",\n      \"source\": \"manual\"\n    },\n    {\n      \"name\": \"Rina Wulandari\",\n      \"agency_or_position\": \"Bappeda\",\n      \"source\": \"manual\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -732,7 +998,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil dibuat.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil dibuat.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30\",\n    \"meeting_end_time\": \"11:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "POST",
@@ -760,6 +1026,33 @@
                 }
               ],
               "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"title\": [\n      \"Judul rapat wajib diisi.\"\n    ],\n    \"meeting_date\": [\n      \"Tanggal rapat wajib diisi.\"\n    ]\n  }\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "422 Jam selesai tidak valid",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validasi gagal.\",\n  \"data\": null,\n  \"errors\": {\n    \"meeting_end_time\": [\n      \"Jam selesai harus setelah jam mulai.\"\n    ]\n  }\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "POST",
@@ -807,7 +1100,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Detail memo berhasil diambil.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"latest_audio_job\": null\n  },\n  \"errors\": null\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Detail memo berhasil diambil.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"meeting_end_time\": \"11:00:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"latest_audio_job\": null\n  },\n  \"errors\": null\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "GET",
@@ -876,7 +1169,7 @@
                 "{{memo_id}}"
               ]
             },
-            "description": "Hanya field yang dikirim yang diubah (boleh sebagian).\n\n- `summary_text`: ringkasan hasil edit operator (HTML).\n- `letter`: objek surat; kirim `null` untuk menghapus surat.\n- `attendees`: bila dikirim, **menggantikan seluruh** daftar hadir lama.",
+            "description": "Hanya field yang dikirim yang diubah (boleh sebagian).\n\n- `summary_text`: ringkasan hasil edit operator (HTML).\n- `letter`: objek surat; kirim `null` untuk menghapus surat.\n- `attendees`: bila dikirim, **menggantikan seluruh** daftar hadir lama.\n\n- `meeting_end_time` dan `agenda` dapat diubah (kirim `null` untuk mengosongkan). Jam selesai dibandingkan dengan jam mulai yang berlaku setelah perubahan (yang dikirim, atau yang tersimpan); bila tidak setelah jam mulai: 422.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"title\": \"Rapat Koordinasi Inovasi Daerah (Revisi)\",\n  \"summary_text\": \"<p>Ringkasan hasil koreksi operator.</p>\",\n  \"attendees\": [\n    {\n      \"name\": \"Budi Santoso\",\n      \"agency_or_position\": \"Dinas Kominfo\"\n    }\n  ]\n}",
@@ -898,7 +1191,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil diperbarui.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Memo berhasil diperbarui.\",\n  \"data\": {\n    \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n    \"user_id\": 1,\n    \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n    \"meeting_date\": \"2026-11-10\",\n    \"meeting_time\": \"09:30:00\",\n    \"meeting_end_time\": \"11:00:00\",\n    \"location\": \"Ruang Rapat Brida\",\n    \"leader_name\": \"Dr. Andi Pratama\",\n    \"notetaker_name\": \"Siti Rahma\",\n    \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n    \"summary_text\": null,\n    \"ai_raw_json\": null,\n    \"status\": \"draft\",\n    \"error_message\": null,\n    \"created_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"updated_at\": \"2026-11-03T08:00:00.000000Z\",\n    \"letter\": {\n      \"id\": 1,\n      \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"id\": 1,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      },\n      {\n        \"id\": 2,\n        \"memo_id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n        \"name\": \"Rina Wulandari\",\n        \"agency_or_position\": \"Bappeda\",\n        \"source\": \"manual\"\n      }\n    ]\n  },\n  \"errors\": null\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "PUT",
@@ -1252,7 +1545,7 @@
                 "preview"
               ]
             },
-            "description": "Data lengkap untuk tampilan editor, berlaku untuk status apa pun. `summary_html` sudah dibersihkan dari tag berbahaya. `can_export` bernilai true bila memo `completed`."
+            "description": "Data lengkap untuk tampilan editor, berlaku untuk status apa pun. `summary_html` sudah dibersihkan dari tag berbahaya. `can_export` bernilai true bila memo `completed`.\n\n`meeting_time_label` menampilkan rentang jam bila jam selesai ada (\"09:30 - 11:00 WITA\"), hanya jam mulai (\"09:30 WITA\"), atau \"s.d. 11:00 WITA\" bila hanya jam selesai. `agenda` null bila tidak diisi."
           },
           "response": [
             {
@@ -1265,7 +1558,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Preview memo berhasil diambil.\",\n  \"data\": {\n    \"memo\": {\n      \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n      \"meeting_date\": \"2026-11-10\",\n      \"meeting_date_label\": \"Selasa, 10 November 2026\",\n      \"meeting_time\": \"09:30\",\n      \"meeting_time_label\": \"09:30 WITA\",\n      \"location\": \"Ruang Rapat Brida\",\n      \"leader_name\": \"Dr. Andi Pratama\",\n      \"notetaker_name\": \"Siti Rahma\",\n      \"status\": \"completed\",\n      \"error_message\": null\n    },\n    \"letter\": {\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"letter_date_label\": \"Kamis, 05 November 2026\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"no\": 1,\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"summary_html\": \"<h2>Ringkasan</h2><ul><li>Poin pertama</li></ul>\",\n    \"transcript\": \"halo semua ...\",\n    \"can_export\": true\n  },\n  \"errors\": null\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Preview memo berhasil diambil.\",\n  \"data\": {\n    \"memo\": {\n      \"id\": \"9d4f5e2a-6c1b-4f0e-8a3d-2b7c9e1f4a60\",\n      \"title\": \"Rapat Koordinasi Inovasi Daerah\",\n      \"meeting_date\": \"2026-11-10\",\n      \"meeting_date_label\": \"Selasa, 10 November 2026\",\n      \"meeting_time\": \"09:30\",\n      \"meeting_end_time\": \"11:00\",\n      \"meeting_time_label\": \"09:30 - 11:00 WITA\",\n      \"agenda\": \"1. Pembukaan\\n2. Pemaparan kesiapan pelaporan inovasi\\n3. Diskusi dan tanggapan\\n4. Penutup\",\n      \"location\": \"Ruang Rapat Brida\",\n      \"leader_name\": \"Dr. Andi Pratama\",\n      \"notetaker_name\": \"Siti Rahma\",\n      \"status\": \"completed\",\n      \"error_message\": null\n    },\n    \"letter\": {\n      \"letter_number\": \"005/123/Brida/XI/2026\",\n      \"subject\": \"Undangan Rapat Koordinasi Inovasi\",\n      \"letter_date\": \"2026-11-05\",\n      \"letter_date_label\": \"Kamis, 05 November 2026\",\n      \"recipient\": \"Kepala Dinas Terkait\",\n      \"opening_paragraph\": \"Dengan hormat, bersama ini kami mengundang Bapak/Ibu untuk menghadiri rapat ...\",\n      \"signer_name\": \"Dr. Andi Pratama\",\n      \"signer_position\": \"Kepala Brida\",\n      \"signer_rank\": \"Pembina Utama Muda\"\n    },\n    \"attendees\": [\n      {\n        \"no\": 1,\n        \"name\": \"Budi Santoso\",\n        \"agency_or_position\": \"Dinas Kominfo\",\n        \"source\": \"manual\"\n      }\n    ],\n    \"summary_html\": \"<h2>Ringkasan</h2><ul><li>Poin pertama</li></ul>\",\n    \"transcript\": \"halo semua ...\",\n    \"can_export\": true\n  },\n  \"errors\": null\n}",
               "_postman_previewlanguage": "json",
               "originalRequest": {
                 "method": "GET",
@@ -1304,7 +1597,7 @@
                 "pdf"
               ]
             },
-            "description": "Mengunduh PDF (surat pengantar, notulen, daftar hadir). Respons berupa **berkas biner**, bukan JSON, kecuali terjadi error.\n\nDi Postman gunakan tombol **Send and Download**."
+            "description": "Mengunduh PDF: surat pengantar (bila ada), notulen (informasi rapat, agenda bila ada, dan ringkasan), lalu daftar hadir. Respons berupa **berkas biner**, bukan JSON, kecuali terjadi error.\n\nDi Postman gunakan tombol **Send and Download**."
           },
           "response": [
             {
@@ -1387,7 +1680,7 @@
                 "docx"
               ]
             },
-            "description": "Mengunduh DOCX dari template. Respons berupa **berkas biner**, kecuali terjadi error. Gunakan **Send and Download**."
+            "description": "Mengunduh DOCX dari template (termasuk agenda). Respons berupa **berkas biner**, kecuali terjadi error. Gunakan **Send and Download**.\n\nTemplate lama tanpa placeholder `${agenda}` tidak menampilkan agenda sampai template dibuat ulang (`php artisan export:make-docx-template --force`)."
           },
           "response": [
             {
@@ -1446,6 +1739,172 @@
                     "{{memo_id}}",
                     "export",
                     "docx"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Markdown",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/export/md",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "export",
+                "md"
+              ]
+            },
+            "description": "Mengunduh notulen dalam **Markdown** (`.md`): informasi rapat, agenda, ringkasan, dan daftar hadir sebagai tabel. Surat pengantar tidak disertakan. Hanya untuk memo berstatus `completed`. Respons berupa teks (bukan JSON), kecuali terjadi error."
+          },
+          "response": [
+            {
+              "name": "409 Belum selesai",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo belum selesai diproses, belum dapat diekspor.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/md",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "md"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/md",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "md"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Export Teks (.txt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/memos/{{memo_id}}/export/txt",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "memos",
+                "{{memo_id}}",
+                "export",
+                "txt"
+              ]
+            },
+            "description": "Mengunduh notulen dalam **teks biasa** (`.txt`) dengan isi yang sama seperti Markdown. Hanya untuk memo berstatus `completed`. Respons berupa teks (bukan JSON), kecuali terjadi error."
+          },
+          "response": [
+            {
+              "name": "409 Belum selesai",
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo belum selesai diproses, belum dapat diekspor.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/txt",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "txt"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "404 Tidak ditemukan",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"message\": \"Memo tidak ditemukan.\",\n  \"data\": null,\n  \"errors\": null\n}",
+              "_postman_previewlanguage": "json",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/memos/{{memo_id}}/export/txt",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "memos",
+                    "{{memo_id}}",
+                    "export",
+                    "txt"
                   ]
                 }
               }

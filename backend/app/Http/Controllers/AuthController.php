@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Concerns\ApiHelpers;
+use App\Http\Requests\ChangePasswordRequest;
+use App\Http\Requests\UpdateProfileRequest;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Models\User;
@@ -109,6 +111,54 @@ class AuthController extends Controller
             Log::error('AuthController@me gagal', ['error' => $e->getMessage()]);
 
             return $this->error('Gagal mengambil data pengguna.', 500);
+        }
+    }
+
+    /**
+     * Ubah nama pengguna yang sedang login.
+     */
+    public function updateProfile(UpdateProfileRequest $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $user->update(['name' => $request->validated()['name']]);
+
+            return $this->success($this->userData($user->refresh()), 'Profil berhasil diperbarui.');
+        } catch (Throwable $e) {
+            Log::error('AuthController@updateProfile gagal', ['error' => $e->getMessage()]);
+
+            return $this->error('Gagal memperbarui profil.', 500);
+        }
+    }
+
+    /**
+     * Ganti password. Token di perangkat lain dicabut; token yang dipakai tetap berlaku.
+     */
+    public function changePassword(ChangePasswordRequest $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $data = $request->validated();
+
+            if (! Hash::check($data['current_password'], $user->password)) {
+                return $this->error('Validasi gagal.', 422, ['current_password' => ['Password saat ini salah.']]);
+            }
+
+            $user->update(['password' => $data['password']]); // di-hash otomatis oleh cast pada model
+
+            $current = $user->currentAccessToken();
+
+            $others = $user->tokens();
+            if ($current instanceof PersonalAccessToken) {
+                $others->where('id', '!=', $current->id);
+            }
+            $others->delete();
+
+            return $this->success(null, 'Password berhasil diubah. Perangkat lain perlu login ulang.');
+        } catch (Throwable $e) {
+            Log::error('AuthController@changePassword gagal', ['error' => $e->getMessage()]);
+
+            return $this->error('Gagal mengubah password.', 500);
         }
     }
 

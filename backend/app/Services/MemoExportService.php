@@ -37,7 +37,9 @@ class MemoExportService
                 'meeting_date'       => $memo->meeting_date?->format('Y-m-d'),
                 'meeting_date_label' => $this->formatDate($memo->meeting_date),
                 'meeting_time'       => $memo->meeting_time ? substr((string) $memo->meeting_time, 0, 5) : null,
-                'meeting_time_label' => $memo->meeting_time ? substr((string) $memo->meeting_time, 0, 5).' WITA' : null,
+                'meeting_end_time'   => $memo->meeting_end_time ? substr((string) $memo->meeting_end_time, 0, 5) : null,
+                'meeting_time_label' => $this->timeLabel($memo->meeting_time, $memo->meeting_end_time),
+                'agenda'             => $memo->agenda,
                 'location'           => $memo->location,
                 'leader_name'        => $memo->leader_name,
                 'notetaker_name'     => $memo->notetaker_name,
@@ -143,6 +145,109 @@ class MemoExportService
     }
 
     /**
+     * Notulen dalam format Markdown (info rapat, agenda, ringkasan, daftar hadir).
+     */
+    public function toMarkdown(Memo $memo): string
+    {
+        $data   = $this->buildData($memo);
+        $m      = $data['memo'];
+        $blocks = $this->htmlToBlocks($memo->summary_text);
+
+        $out   = [];
+        $out[] = '# '.$this->orDash($m['title']);
+        $out[] = '';
+        $out[] = '*Notulen Rapat*';
+        $out[] = '';
+        $out[] = '- **Hari/Tanggal:** '.$this->orDash($m['meeting_date_label']);
+        $out[] = '- **Waktu:** '.$this->orDash($m['meeting_time_label']);
+        $out[] = '- **Tempat:** '.$this->orDash($m['location']);
+        $out[] = '- **Pimpinan Rapat:** '.$this->orDash($m['leader_name']);
+        $out[] = '- **Notulis:** '.$this->orDash($m['notetaker_name']);
+
+        if (trim((string) $m['agenda']) !== '') {
+            $out[] = '';
+            $out[] = '## Agenda Pembahasan';
+            $out[] = '';
+            $out[] = $this->markdownLines((string) $m['agenda']);
+        }
+
+        $out[] = '';
+        $out[] = '## Ringkasan Rapat';
+        $out[] = '';
+        $out[] = $blocks === [] ? '*Belum ada ringkasan.*' : $this->renderBlocks($blocks, true);
+
+        $out[] = '';
+        $out[] = '## Daftar Hadir';
+        $out[] = '';
+
+        if ($data['attendees'] === []) {
+            $out[] = '*Belum ada peserta.*';
+        } else {
+            $out[] = '| No | Nama | Instansi / Jabatan |';
+            $out[] = '|---:|---|---|';
+
+            foreach ($data['attendees'] as $a) {
+                $out[] = '| '.$a['no'].' | '.$this->cell($a['name']).' | '.$this->cell($a['agency_or_position'] ?? null).' |';
+            }
+        }
+
+        return implode("\n", $out)."\n";
+    }
+
+    /**
+     * Notulen dalam teks biasa.
+     */
+    public function toPlainText(Memo $memo): string
+    {
+        $data   = $this->buildData($memo);
+        $m      = $data['memo'];
+        $blocks = $this->htmlToBlocks($memo->summary_text);
+        $title  = $this->orDash($m['title']);
+
+        $out   = [];
+        $out[] = 'NOTULEN RAPAT';
+        $out[] = $title;
+        $out[] = str_repeat('=', max(13, mb_strlen($title)));
+        $out[] = '';
+
+        $info = [
+            'Hari/Tanggal'   => $m['meeting_date_label'],
+            'Waktu'          => $m['meeting_time_label'],
+            'Tempat'         => $m['location'],
+            'Pimpinan Rapat' => $m['leader_name'],
+            'Notulis'        => $m['notetaker_name'],
+        ];
+
+        foreach ($info as $label => $value) {
+            $out[] = str_pad($label, 16).': '.$this->orDash($value);
+        }
+
+        if (trim((string) $m['agenda']) !== '') {
+            $out[] = '';
+            array_push($out, ...$this->textHeading('Agenda Pembahasan'));
+            $out[] = $this->plainLines((string) $m['agenda']);
+        }
+
+        $out[] = '';
+        array_push($out, ...$this->textHeading('Ringkasan Rapat'));
+        $out[] = $blocks === [] ? 'Belum ada ringkasan.' : $this->renderBlocks($blocks, false);
+
+        $out[] = '';
+        array_push($out, ...$this->textHeading('Daftar Hadir'));
+
+        if ($data['attendees'] === []) {
+            $out[] = 'Belum ada peserta.';
+        } else {
+            foreach ($data['attendees'] as $a) {
+                $agency = $this->oneLine($a['agency_or_position'] ?? '');
+                $out[]  = $a['no'].'. '.$this->oneLine($a['name']).($agency !== '' ? " ({$agency})" : '');
+            }
+        }
+
+        return implode("\n", $out)."\n";
+    }
+
+    /**
      * @param  array<int, array{type: string, text: string}>  $blocks
      */
     private function collectBlocks(DOMNode $node, array &$blocks): void
@@ -198,5 +303,105 @@ class MemoExportService
     private function formatDate(?CarbonInterface $date): ?string
     {
         return $date?->copy()->locale('id')->translatedFormat('l, d F Y');
+    }
+
+    /**
+     * Label waktu rapat: "09:30 - 11:00 WITA", "09:30 WITA", atau "s.d. 11:00 WITA".
+     */
+    private function timeLabel(?string $start, ?string $end): ?string
+    {
+        $start = $start ? substr($start, 0, 5) : null;
+        $end   = $end ? substr($end, 0, 5) : null;
+
+        return match (true) {
+            $start !== null && $end !== null => "{$start} - {$end} WITA",
+            $start !== null                  => "{$start} WITA",
+            $end !== null                    => "s.d. {$end} WITA",
+            default                          => null,
+        };
+    }
+
+    /**
+     * Ubah blok ringkasan menjadi teks. Butir daftar yang berurutan dirapatkan,
+     * blok lain dipisah satu baris kosong.
+     *
+     * @param  array<int, array{type: string, text: string}>  $blocks
+     */
+    private function renderBlocks(array $blocks, bool $markdown): string
+    {
+        $lines    = [];
+        $previous = null;
+
+        foreach ($blocks as $block) {
+            $text = $block['text'];
+
+            if ($block['type'] === 'heading') {
+                $text = $markdown ? '### '.$text : $text;
+            } elseif ($block['type'] === 'bullet') {
+                // Daftar bernomor sudah berawalan "1. "; butir biasa diberi "- "
+                $text = preg_match('/^\d+\.\s/', $text) === 1
+                    ? $text
+                    : '- '.preg_replace('/^•\s*/u', '', $text);
+            }
+
+            if ($previous !== null && ! ($previous === 'bullet' && $block['type'] === 'bullet')) {
+                $lines[] = '';
+            }
+
+            $lines[]  = $text;
+            $previous = $block['type'];
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Teks banyak baris menjadi Markdown dengan pemisah baris yang dipertahankan.
+     */
+    private function markdownLines(string $text): string
+    {
+        $lines = preg_split('/\R/u', trim($text)) ?: [];
+
+        return implode("\n", array_map(
+            fn (string $line): string => trim($line) === '' ? '' : rtrim($line).'  ',
+            $lines
+        ));
+    }
+
+    private function plainLines(string $text): string
+    {
+        $lines = preg_split('/\R/u', trim($text)) ?: [];
+
+        return implode("\n", array_map('rtrim', $lines));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function textHeading(string $title): array
+    {
+        $upper = mb_strtoupper($title);
+
+        return [$upper, str_repeat('-', mb_strlen($upper))];
+    }
+
+    private function oneLine(?string $text): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', (string) $text));
+    }
+
+    private function orDash(?string $text): string
+    {
+        $line = $this->oneLine($text);
+
+        return $line === '' ? '-' : $line;
+    }
+
+    /**
+     * Isi sel tabel Markdown: satu baris, tanda "|" di-escape.
+     */
+    private function cell(?string $text): string
+    {
+        return str_replace('|', '\|', $this->orDash($text));
     }
 }

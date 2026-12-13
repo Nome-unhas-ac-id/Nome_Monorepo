@@ -28,12 +28,12 @@ Proyek ini dikembangkan untuk mitra Pemerintah Kota Makassar (Brida) sebagai bag
 
 **Fitur utama**
 
-- Autentikasi berbasis token (Laravel Sanctum): pendaftaran, login, logout.
-- Pengelolaan memo (notulen): buat, lihat, ubah, hapus, dengan pencarian, filter tanggal dan status, serta pagination. Setiap memo dapat memiliki surat pengantar dan daftar hadir.
+- Autentikasi berbasis token (Laravel Sanctum): pendaftaran, login, logout, ubah nama, dan ganti password.
+- Pengelolaan memo (notulen): buat, lihat, ubah, hapus, dengan pencarian, filter tanggal dan status, serta pagination. Setiap memo memiliki jam mulai dan selesai, agenda, dan dapat memiliki surat pengantar dan daftar hadir.
 - Unggah audio rapat dan pengiriman ke layanan AI (Nome).
 - Penerimaan hasil AI melalui webhook yang diamankan, dengan pengecekan terjadwal sebagai cadangan bila webhook tidak sampai.
 - Pembersihan otomatis berkas audio setelah proses selesai atau gagal.
-- Preview data untuk editor frontend dan ekspor ke PDF dan DOCX.
+- Preview data untuk editor frontend dan ekspor ke PDF, DOCX, Markdown, dan teks biasa.
 
 **Arsitektur**
 
@@ -186,7 +186,7 @@ Catatan untuk penggunaan di balik ngrok:
 - Menjalankan seeder ulang **mengatur ulang password** ketiga akun ke nilai `SEED_PASSWORD`.
 - Empat memo contoh (draf, selesai, gagal, milik admin) hanya dibuat pada `local` dan `testing`. Untuk server demo, jalankan manual: `php artisan db:seed --class=DemoMemoSeeder`.
 - `php artisan migrate:fresh --seed` **menghapus seluruh data** lalu mengisi ulang.
-- Pengguna baru dapat mendaftar sendiri lewat endpoint registrasi (role selalu `operator`).
+- Pengguna baru dapat mendaftar sendiri lewat endpoint registrasi (role selalu `operator`). Pengguna dapat mengubah nama dan passwordnya sendiri.
 
 ## 7. API
 
@@ -205,9 +205,11 @@ Saat gagal, `success` bernilai `false`, `data` bernilai `null`, dan `errors` ber
 | POST | `/api/auth/register` | Tidak | Daftar akun baru, langsung mengembalikan token |
 | POST | `/api/auth/login` | Tidak | Login |
 | GET | `/api/auth/me` | Ya | Data pengguna yang login |
+| PUT | `/api/auth/profile` | Ya | Ubah nama |
+| PUT | `/api/auth/password` | Ya | Ganti password (token di perangkat lain dicabut) |
 | POST | `/api/auth/logout` | Ya | Cabut token |
-| GET | `/api/memos` | Ya | Daftar memo (`search`, `date_from`, `date_to`, `status`, `per_page`, `page`) |
-| POST | `/api/memos` | Ya | Buat memo (dengan surat dan peserta, opsional) |
+| GET | `/api/memos` | Ya | Daftar memo (`search`, `date_from`, `date_to`, `status`, `per_page`, `page`); tiap item memuat `letter_number`, `attendees_count`, dan `summary_excerpt` |
+| POST | `/api/memos` | Ya | Buat memo (jam mulai dan selesai, agenda, surat, dan peserta; semuanya opsional kecuali judul dan tanggal) |
 | GET | `/api/memos/{id}` | Ya | Detail memo |
 | PUT | `/api/memos/{id}` | Ya | Ubah memo atau ringkasan |
 | DELETE | `/api/memos/{id}` | Ya | Hapus memo |
@@ -216,9 +218,11 @@ Saat gagal, `success` bernilai `false`, `data` bernilai `null`, dan `errors` ber
 | GET | `/api/memos/{id}/preview` | Ya | Data lengkap untuk editor |
 | GET | `/api/memos/{id}/export/pdf` | Ya | Unduh PDF (hanya memo `completed`) |
 | GET | `/api/memos/{id}/export/docx` | Ya | Unduh DOCX (hanya memo `completed`) |
+| GET | `/api/memos/{id}/export/md` | Ya | Unduh Markdown (hanya memo `completed`) |
+| GET | `/api/memos/{id}/export/txt` | Ya | Unduh teks biasa (hanya memo `completed`) |
 | POST | `/api/webhooks/nome-callback` | Token/signature | Menerima hasil dari Nome (hanya dipanggil Nome) |
 
-Hak akses: admin dapat mengakses semua memo; pengguna lain hanya memo miliknya (memo orang lain dijawab 404). Kode status yang dipakai: 200, 201, 202, 401, 403, 404, 409, 422, 429, 500, 502.
+Hak akses: admin dapat mengakses semua memo; pengguna lain hanya memo miliknya (memo orang lain dijawab 404). Kode status yang dipakai: 200, 201, 202, 401, 403, 404, 409, 422, 429, 500, 502. Jam selesai harus setelah jam mulai (422); rapat yang melewati tengah malam belum didukung.
 
 **Dokumentasi lengkap** (contoh request dan respons) tersedia di:
 
@@ -271,7 +275,7 @@ Untuk memaksa pengecekan saat ini juga: `php artisan nome:sync-stuck-jobs --min-
 php artisan export:make-docx-template [--force]
 ```
 
-Membuat `storage/app/templates/notulen_template.docx`. Template ini dapat diganti dengan template resmi selama placeholder-nya sama: `${title}`, `${meeting_date}`, `${meeting_time}`, `${location}`, `${leader_name}`, `${notetaker_name}`, `${summary}` (harus sendirian dalam satu paragraf), `${letter_number}`, `${letter_subject}`, `${letter_date}`, `${letter_recipient}`, `${letter_opening}`, `${letter_signer_name}`, `${letter_signer_position}`, `${letter_signer_rank}`, dan pada satu baris tabel `${attendee_no}`, `${attendee_name}`, `${attendee_agency}`. Saat mengetik placeholder di Word, ketik sekali jalan tanpa mengubah format di tengahnya, karena Word dapat memecahnya sehingga tidak terbaca.
+Membuat `storage/app/templates/notulen_template.docx`. Template ini dapat diganti dengan template resmi selama placeholder-nya sama: `${title}`, `${meeting_date}`, `${meeting_time}`, `${location}`, `${leader_name}`, `${notetaker_name}`, `${agenda}`, `${summary}` (harus sendirian dalam satu paragraf), `${letter_number}`, `${letter_subject}`, `${letter_date}`, `${letter_recipient}`, `${letter_opening}`, `${letter_signer_name}`, `${letter_signer_position}`, `${letter_signer_rank}`, dan pada satu baris tabel `${attendee_no}`, `${attendee_name}`, `${attendee_agency}`. Template buatan versi lama belum memiliki `${agenda}`; agar agenda tampil, buat ulang dengan `--force` (**menimpa** template yang ada, jadi jangan dipakai bila kamu sudah memakai template resmi; tambahkan `${agenda}` secara manual di Word). Saat mengetik placeholder di Word, ketik sekali jalan tanpa mengubah format di tengahnya, karena Word dapat memecahnya sehingga tidak terbaca.
 
 ## 10. Pengujian
 
@@ -290,7 +294,7 @@ php artisan test --stop-on-failure
 > <env name="CACHE_STORE" value="array"/>
 > ```
 
-Cakupan: autentikasi dan registrasi, CRUD memo, unggah audio, webhook (token dan signature), ekspor PDF dan DOCX, sinkronisasi job, service Nome, pembersihan audio, seeder, dan satu tes alur lengkap dari login sampai PDF. Permintaan HTTP ke Nome disimulasikan (`Http::fake`), sehingga tes tetap berjalan walau Nome mati.
+Cakupan: autentikasi dan registrasi, CRUD memo, unggah audio, webhook (token dan signature), ekspor PDF, DOCX, Markdown, dan teks, jam selesai dan agenda, daftar memo, ubah nama dan ganti password, sinkronisasi job, service Nome, pembersihan audio, seeder, dan satu tes alur lengkap dari login sampai PDF. Permintaan HTTP ke Nome disimulasikan (`Http::fake`), sehingga tes tetap berjalan walau Nome mati.
 
 Tes tidak menggantikan uji coba nyata dengan Nome. Setelah perubahan yang menyentuh integrasi, jalankan satu alur lengkap dengan audio pendek.
 
@@ -307,12 +311,13 @@ app/
       Concerns/          ApiHelpers (format respons seragam, pembatasan akses memo)
     Middleware/          VerifyWebhookSignature, EnsureRegistrationOpen
     Requests/            ApiFormRequest (dasar), LoginRequest, RegisterRequest,
+                         UpdateProfileRequest, ChangePasswordRequest,
                          StoreMemoRequest, UpdateMemoRequest, UploadAudioRequest
   Jobs/                  CleanupAudioJob
   Models/                User, Memo, MemoLetter, MemoAttendee, AudioJob, WebhookLog
   Services/              NomeAiService (klien HTTP ke Nome),
                          NomeResultProcessor (menerapkan hasil AI ke memo),
-                         MemoExportService (menyusun data preview dan ekspor)
+                         MemoExportService (menyusun data preview dan ekspor PDF, DOCX, Markdown, teks)
 database/
   migrations/            skema tabel
   seeders/               UserSeeder, DemoMemoSeeder, DatabaseSeeder
@@ -336,7 +341,7 @@ docs/                    koleksi Postman dan ringkasan API
 Yang sudah diterapkan:
 
 - Token Bearer (Sanctum) berlaku 7 hari dan dicabut saat logout.
-- Login dibatasi 5 percobaan per menit per kombinasi email dan IP (20 per menit per IP). Pendaftaran dibatasi 10 per jam per IP.
+- Login dibatasi 5 percobaan per menit per kombinasi email dan IP (20 per menit per IP). Pendaftaran dibatasi 10 per jam per IP. Ganti password dibatasi 5 percobaan per menit per pengguna, dan token di perangkat lain dicabut setelah password diganti.
 - Role akun hasil pendaftaran selalu `operator`; `role`, `status`, dan `user_id` tidak dapat dipalsukan lewat request.
 - Pendaftaran dapat ditutup (`REGISTRATION_ENABLED=false`) atau diwajibkan memakai kode (`REGISTRATION_CODE`).
 - Webhook diamankan dengan signature HMAC atau token (lihat bagian 8).
@@ -370,6 +375,9 @@ Log aplikasi ada di `storage/logs/laravel.log`, dan catatan setiap webhook yang 
 | Semua pengguna terkena batas login atau pendaftaran, atau IP di log selalu `127.0.0.1` | `trustProxies` belum aktif saat memakai proxy | Pastikan `$middleware->trustProxies(at: '*')` ada di `bootstrap/app.php` |
 | 401 pada semua endpoint | Token kedaluwarsa (7 hari) atau header `Authorization` hilang | Login ulang |
 | Ekspor DOCX 500 "Template DOCX belum tersedia" | Template belum dibuat | `php artisan export:make-docx-template` |
+| Agenda tidak muncul di DOCX | Template lama belum punya `${agenda}` | Buat ulang dengan `php artisan export:make-docx-template --force` (menimpa template), atau tambahkan `${agenda}` manual |
+| Error kolom tidak ditemukan (`meeting_end_time`, `agenda`) setelah memperbarui kode | Migrasi belum dijalankan | `php artisan migrate` |
+| 429 saat ganti password | Lebih dari 5 percobaan dalam semenit | Tunggu sekitar satu menit |
 | Ringkasan kosong pada PDF atau DOCX | Nome mengirim `structured_minutes` kosong | Periksa `memos.ai_raw_json` |
 | Berkas audio tidak terhapus | Queue worker tidak berjalan | Jalankan `php artisan queue:work` |
 | Perubahan `.env` tidak berefek | Konfigurasi ter-cache | `php artisan config:clear` |
@@ -381,8 +389,10 @@ Log aplikasi ada di `storage/logs/laravel.log`, dan catatan setiap webhook yang 
 - Signature HMAC baru berlaku bila Nome mengirim header `X-Webhook-Signature`. Selama belum, perlindungan webhook bertumpu pada token di alamat.
 - Payload kegagalan dari Nome tidak selalu memuat penyebab, sehingga `error_message` sering berupa pesan umum.
 - Format `structured_minutes` tidak dijamin Markdown. Backend memperlakukannya sebagai Markdown.
-- Role `verifier` belum memiliki hak khusus.
-- Belum ada endpoint untuk mengganti password, mengubah role, atau mengelola akun. Akun admin dibuat lewat seeder atau `tinker`.
+- Role `verifier` belum memiliki hak khusus, dan belum ada status `review` (hasil AI langsung `completed`).
+- Rekaman langsung dari browser (format `webm`) belum didukung; unggahan hanya menerima mp3, wav, m4a, dan ogg.
+- Ekspor Markdown dan teks tidak memuat surat pengantar, dan format tebal atau miring serta tabel pada ringkasan diratakan menjadi teks biasa.
+- Pengguna dapat mengubah nama dan password sendiri, tetapi belum ada endpoint untuk mengubah email, lupa password lewat email, atau pengelolaan akun oleh admin (daftar pengguna, ubah role, nonaktifkan akun). Akun admin dibuat lewat seeder atau `tinker`.
 - Email pendaftar tidak diverifikasi kepemilikannya.
 - Kolom `audio_jobs.duration` belum diisi oleh sistem.
 - Sinkronisasi daftar hadir dari sistem Sigap (`source = sigap_sync`) belum memiliki endpoint tersendiri; peserta saat ini dikirim melalui API memo.

@@ -14,12 +14,14 @@ class StoreMemoRequest extends ApiFormRequest
     {
         return [
             // Data rapat
-            'title'          => ['required', 'string', 'max:255'],
-            'meeting_date'   => ['required', 'date'],
-            'meeting_time'   => ['nullable', 'date_format:H:i'],
-            'location'       => ['nullable', 'string', 'max:255'],
-            'leader_name'    => ['nullable', 'string', 'max:255'],
-            'notetaker_name' => ['nullable', 'string', 'max:255'],
+            'title'             => ['required', 'string', 'max:255'],
+            'meeting_date'      => ['required', 'date'],
+            'meeting_time'      => ['nullable', 'date_format:H:i'],
+            'meeting_end_time'  => ['nullable', 'date_format:H:i'],
+            'agenda'            => ['nullable', 'string', 'max:5000'],
+            'location'          => ['nullable', 'string', 'max:255'],
+            'leader_name'       => ['nullable', 'string', 'max:255'],
+            'notetaker_name'    => ['nullable', 'string', 'max:255'],
 
             // Surat pengantar (opsional, tapi bila ada harus lengkap sesuai aturan)
             'letter'                   => ['nullable', 'array'],
@@ -46,11 +48,13 @@ class StoreMemoRequest extends ApiFormRequest
     public function messages(): array
     {
         return [
-            'title.required'               => 'Judul rapat wajib diisi.',
-            'meeting_date.required'        => 'Tanggal rapat wajib diisi.',
-            'meeting_date.date'            => 'Format tanggal rapat tidak valid.',
-            'meeting_time.date_format'     => 'Format jam harus HH:MM (contoh 09:30).',
-            'attendees.*.name.required_with' => 'Nama peserta wajib diisi.',
+            'title.required'                    => 'Judul rapat wajib diisi.',
+            'meeting_date.required'             => 'Tanggal rapat wajib diisi.',
+            'meeting_date.date'                 => 'Format tanggal rapat tidak valid.',
+            'meeting_time.date_format'          => 'Format jam harus HH:MM (contoh 09:30).',
+            'attendees.*.name.required_with'    => 'Nama peserta wajib diisi.',
+            'meeting_end_time.date_format'      => 'Format jam selesai harus HH:MM (contoh 11:00).',
+            'agenda.max'                        => 'Agenda maksimal 5000 karakter.',
         ];
     }
 }

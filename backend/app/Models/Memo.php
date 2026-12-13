@@ -32,8 +32,8 @@ class Memo extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'user_id', 'title', 'meeting_date', 'meeting_time', 'location',
-        'leader_name', 'notetaker_name', 'summary_text', 'ai_raw_json',
+        'user_id', 'title', 'meeting_date', 'meeting_time', 'meeting_end_time', 'location',
+        'leader_name', 'notetaker_name', 'agenda', 'summary_text', 'ai_raw_json',
         'status', 'error_message',
     ];
 

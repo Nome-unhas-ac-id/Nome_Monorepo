@@ -12,6 +12,17 @@ class RegistrationTest extends TestCase
 {
     use MakesFixtures, RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Tes tidak boleh bergantung pada isi .env
+        config([
+            'services.registration.enabled' => true,
+            'services.registration.code'    => null,
+        ]);
+    }
+
     /**
      * @param  array<string, mixed>  $override
      * @return array<string, mixed>

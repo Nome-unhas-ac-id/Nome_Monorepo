@@ -41,6 +41,17 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
         
+        RateLimiter::for('password', function (Request $request) {
+            return Limit::perMinute(5)
+                ->by((string) ($request->user()?->id ?: $request->ip()))
+                ->response(fn () => response()->json([
+                    'success' => false,
+                    'message' => 'Terlalu banyak percobaan. Coba lagi beberapa saat lagi.',
+                    'data'    => null,
+                    'errors'  => null,
+                ], 429));
+        });
+        
         RateLimiter::for('register', function (Request $request) {
             return Limit::perHour(10)
                 ->by($request->ip())

@@ -61,13 +61,15 @@ class DemoMemoSeeder extends Seeder
             $owner,
             'Rapat Koordinasi Pelaporan Inovasi Daerah',
             [
-                'meeting_date'   => now()->subDays(7)->toDateString(),
-                'meeting_time'   => '09:30',
-                'location'       => 'Ruang Rapat Brida',
-                'leader_name'    => 'Dr. Andi Pratama',
-                'notetaker_name' => 'Siti Rahma',
-                'summary_text'   => $html,
-                'ai_raw_json'    => [
+                'meeting_date'      => now()->subDays(7)->toDateString(),
+                'meeting_time'      => '09:30',
+                'meeting_end_time'  => '11:00',
+                'agenda'            => "1. Pembukaan\n2. Pemaparan kesiapan pelaporan inovasi\n3. Diskusi dan tanggapan\n4. Penutup",
+                'location'          => 'Ruang Rapat Brida',
+                'leader_name'       => 'Dr. Andi Pratama',
+                'notetaker_name'    => 'Siti Rahma',
+                'summary_text'      => $html,
+                'ai_raw_json'       => [
                     'job_id'             => 'demo-job-completed',
                     'status'             => 'completed',
                     'transcript'         => 'Baik, kita mulai rapat koordinasi pelaporan inovasi daerah hari ini ...',

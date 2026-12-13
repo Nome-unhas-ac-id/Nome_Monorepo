@@ -14,6 +14,14 @@ class SeederTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Seeder memakai password bawaan (password123) saat SEED_PASSWORD kosong
+        config(['services.seed.password' => null]);
+    }
+
     public function test_seeder_membuat_akun_dan_memo_contoh_serta_aman_diulang(): void
     {
         $this->seed(DatabaseSeeder::class);
