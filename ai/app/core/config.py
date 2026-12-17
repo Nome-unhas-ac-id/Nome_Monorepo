@@ -1,5 +1,15 @@
 import os
 
+
+def _env(name: str, default: str, *legacy: str) -> str:
+    """Baca env `name`; bila kosong, coba nama lama (`legacy`) lalu `default`."""
+    for key in (name, *legacy):
+        value = os.getenv(key, "").strip()
+        if value:
+            return value
+    return default
+
+
 class Settings:
     # --- Database & Message Broker ---
     DATABASE_URL: str = os.getenv(
@@ -8,15 +18,32 @@ class Settings:
     )
     CELERY_BROKER_URL: str = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
 
-    # --- Multi-Provider Strategy (Standardized Naming) ---
-    PRIMARY_STT: str = os.getenv("PRIMARY_STT", "groq-whisper")
-    FALLBACK_STT: str = os.getenv("FALLBACK_STT", "local-whisper")
-    PRIMARY_LLM: str = os.getenv("PRIMARY_LLM", "gemini/gemini-1.5-flash")
-    FALLBACK_LLM: str = os.getenv("FALLBACK_LLM", "ollama/qwen2.5:14b")
+    # --- Provider utama & cadangan ---
+    # Nilai: nama provider saja (pakai model default provider itu) atau
+    # "provider/model". Nama lama tetap diterima: groq-whisper, openai-whisper,
+    # local-whisper, dan string LiteLLM seperti gemini/gemini-3.8-flash.
+    # FALLBACK_* boleh dikosongkan (atau "none") untuk mematikan cadangan.
+    PRIMARY_STT: str = _env("PRIMARY_STT", "groq")
+    FALLBACK_STT: str = os.getenv("FALLBACK_STT", "local").strip()
+    PRIMARY_LLM: str = _env("PRIMARY_LLM", "gemini")
+    FALLBACK_LLM: str = os.getenv("FALLBACK_LLM", "ollama").strip()
 
-    # --- Local Model Config ---
-    DEFAULT_LOCAL_STT_MODEL: str = os.getenv("DEFAULT_LOCAL_STT_MODEL", "small")
-    DEFAULT_LOCAL_LLM_MODEL: str = os.getenv("DEFAULT_LOCAL_LLM_MODEL", "qwen2.5:3b")
+    # --- Model default per provider STT ---
+    STT_GROQ_MODEL: str = _env("STT_GROQ_MODEL", "whisper-large-v3-turbo")
+    STT_OPENAI_MODEL: str = _env("STT_OPENAI_MODEL", "gpt-transcribe")
+    STT_LOCAL_MODEL: str = _env("STT_LOCAL_MODEL", "small", "DEFAULT_LOCAL_STT_MODEL")
+
+    # --- Model default per provider LLM (tanpa awalan provider) ---
+    LLM_GEMINI_MODEL: str = _env("LLM_GEMINI_MODEL", "gemini-3.8-flash")
+    LLM_OPENAI_MODEL: str = _env("LLM_OPENAI_MODEL", "gpt-5.4-mini")
+    LLM_GROQ_MODEL: str = _env("LLM_GROQ_MODEL", "openai/gpt-oss-120b")
+    LLM_ANTHROPIC_MODEL: str = _env("LLM_ANTHROPIC_MODEL", "claude-haiku-5-5")
+    LLM_OPENROUTER_MODEL: str = _env("LLM_OPENROUTER_MODEL", "openai/gpt-oss-120b")
+    LLM_OLLAMA_MODEL: str = _env("LLM_OLLAMA_MODEL", "qwen3:4b", "DEFAULT_LOCAL_LLM_MODEL")
+
+    # Nama lama, dipertahankan untuk skrip setup_local_models.sh
+    DEFAULT_LOCAL_STT_MODEL: str = STT_LOCAL_MODEL
+    DEFAULT_LOCAL_LLM_MODEL: str = LLM_OLLAMA_MODEL
 
     # --- API Keys (Cloud Providers) ---
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")

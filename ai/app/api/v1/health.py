@@ -15,7 +15,7 @@ def check_providers_health():
 
     # Ping Ollama
     try:
-        response = requests.get(f"{settings.OLLAMA_BASE_URL}")
+        response = requests.get(settings.OLLAMA_BASE_URL, timeout=2)
         # Ollama root endpoint usually returns "Ollama is running"
         if response.status_code == 200:
             status["ollama"] = "online"

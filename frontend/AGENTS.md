@@ -36,7 +36,7 @@ You can call or request any skill in multiple ways before or during any prompt:
 
 ## 🏗️ Project Architecture & Stack
 
-- **Backend Application:** `my-app` (Laravel Framework, PHP 8.3+)
+- **Backend Application:** `my-app` (Laravel Framework, PHP 8.4+)
 - **Frontend / Asset Bundler:** Vite + Tailwind CSS v4
 - **Real-Time Layer:** Laravel Event Broadcasting (Laravel Reverb / Pusher-compatible protocol / Laravel Echo)
 - **Database & Storage:** Eloquent ORM with migrations, SQLite / MySQL / PostgreSQL support

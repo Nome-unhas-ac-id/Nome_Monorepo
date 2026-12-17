@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="nome-api-base" content="{{ config('services.backend.url') !== '' ? config('services.backend.url').'/api/' : '/api/' }}">
     <title>{{ $title ?? 'Nome — Sistem Notulensi & Transkripsi AI' }}</title>
     <meta name="description" content="Nome — Platform notulensi rapat cerdas bertenaga AI dengan desain ultra-clean, minimalis, dan lega.">
 

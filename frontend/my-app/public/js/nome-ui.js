@@ -1,4 +1,8 @@
-import { createApiClient } from './api-client.js';
+import { apiBaseFromDocument, createApiClient } from './api-client.js';
+import {
+    aiChoiceSummary, appendAiChoice, customModelAllowed, emptyAiChoice,
+    modelPlaceholder, modelSuggestions, providerOptions,
+} from './ai-options.js';
 
 const statusLabels = { draft: 'Draf', pending: 'Antrean', processing: 'Diproses', completed: 'Selesai', failed: 'Gagal' };
 const fieldErrors = errors => Object.fromEntries(Object.entries(errors ?? {}).map(([key, values]) => [key, Array.isArray(values) ? values[0] : values]));
@@ -6,6 +10,31 @@ const messageFor = error => error.errors ? Object.values(error.errors).flat().jo
 
 /** Register the authenticated application components before Alpine starts. */
 export function registerNome(Alpine) {
+    // Pilihan STT/LLM untuk unggahan berikutnya; dibaca oleh form tambah memo dan halaman memo.
+    Alpine.store('nomeAi', { choice: emptyAiChoice(), append: body => appendAiChoice(body, Alpine.store('nomeAi').choice) });
+    Alpine.data('nomeAiPicker', () => ({
+        groups: null, loading: true, error: '',
+        get choice() { return this.$store.nomeAi.choice; },
+        get isCustomized() { return Object.values(this.choice).some(value => value !== ''); },
+        async init() {
+            try {
+                const api = await window.nomeApiReady;
+                if (!api.hasToken()) return;
+                this.groups = await api.request('ai/providers');
+            } catch (error) { this.error = messageFor(error); }
+            finally { this.loading = false; }
+        },
+        options(kind) { return providerOptions(this.groups?.[kind]); },
+        models(kind) { return modelSuggestions(this.groups?.[kind], this.choice[kind + '_provider']); },
+        placeholder(kind) { return modelPlaceholder(this.groups?.[kind], this.choice[kind + '_provider']); },
+        customAllowed(kind) { return customModelAllowed(this.groups?.[kind], this.choice[kind + '_provider']); },
+        fallbackText(kind) {
+            const fallback = this.groups?.[kind]?.fallback;
+            return fallback ? 'Bila gagal, server beralih ke ' + fallback.provider + ' · ' + fallback.model + '.' : '';
+        },
+        providerChanged(kind) { this.choice[kind + '_model'] = ''; },
+        reset() { Object.assign(this.choice, emptyAiChoice()); },
+    }));
     Alpine.data('nomeSession', () => ({
         isLoggedIn: false, authLoading: true, showLoginModal: false, user: null, api: null,
         init() {
@@ -14,6 +43,7 @@ export function registerNome(Alpine) {
         async initialize() {
             this.api = createApiClient({
                 storage: sessionStorage,
+                baseUrl: apiBaseFromDocument(document),
                 onUnauthorized: () => {
                     this.isLoggedIn = false;
                     this.user = null;
@@ -103,6 +133,7 @@ export function registerNome(Alpine) {
         metadata: {}, letter: {}, attendees: [], includeLetter: false,
         get processing() { return ['pending', 'processing'].includes(this.data?.memo.status); },
         get statusLabel() { return statusLabels[this.data?.memo.status] ?? ''; },
+        aiUsed: '',
         async init() {
             const api = await window.nomeApiReady;
             if (!api.hasToken()) { this.loading = false; return; }
@@ -122,8 +153,16 @@ export function registerNome(Alpine) {
                 this.dirty = false;
                 this.error = '';
                 if (this.processing) this.schedulePoll();
+                this.loadAiUsed();
             } catch (error) { if (error.name !== 'AbortError') this.error = messageFor(error); }
             finally { this.loading = false; }
+        },
+        async loadAiUsed() {
+            try {
+                const api = await window.nomeApiReady;
+                const status = await api.request('memos/' + this.memoId + '/status');
+                this.aiUsed = aiChoiceSummary(status.audio_job?.ai);
+            } catch { this.aiUsed = ''; }
         },
         schedulePoll() {
             clearTimeout(this.timer);
@@ -183,7 +222,7 @@ export function registerNome(Alpine) {
             this.busy = true; this.error = '';
             try {
                 const api = await window.nomeApiReady;
-                const body = new FormData(); body.append('audio', file);
+                const body = this.$store.nomeAi.append(new FormData()); body.append('audio', file);
                 await api.request('memos/' + this.memoId + '/upload-audio', { method: 'POST', body });
                 await this.load();
             } catch (error) { this.error = messageFor(error); }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Nome AI Meeting Minutes API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Kontrak layanan AI Nome seperti yang berjalan sekarang (branch `dev`/`main`).
     Backend (repo Nome_Back_End, `app/Services/NomeAiService.php`) dan siapa pun
@@ -17,6 +17,7 @@ servers:
     description: Docker Compose lokal (Nginx -> FastAPI)
 tags:
   - name: transcriptions
+  - name: providers
   - name: health
 paths:
   /api/v1/transcriptions:
@@ -42,12 +43,26 @@ paths:
                   description: URL yang dipanggil dengan HTTP POST saat job selesai (berhasil maupun gagal). Lihat bagian `webhooks`.
                 stt_provider:
                   type: string
-                  enum: [groq-whisper, openai-whisper, local-whisper]
-                  description: Opsional. Default `PRIMARY_STT` di `.env` server.
+                  description: |
+                    Opsional. `groq` | `openai` | `local`; default `PRIMARY_STT` di `.env` server.
+                    Boleh juga `provider/model`. Nama lama (`groq-whisper`, `openai-whisper`,
+                    `local-whisper`) tetap diterima. Daftar lengkap: `GET /api/v1/providers`.
+                  examples: [groq, local, openai/whisper-1]
+                stt_model:
+                  $ref: "#/components/schemas/ModelName"
+                  description: |
+                    Opsional. Model STT; kosong = model default provider (mis. `whisper-large-v3-turbo`
+                    untuk `groq`). Untuk `local` hanya nama model faster-whisper yang ada di daftar.
                 llm_provider:
                   type: string
-                  maxLength: 50
-                  description: Opsional, format LiteLLM (mis. `gemini/gemini-1.5-flash`, `ollama/qwen3:4b`). Default `PRIMARY_LLM`.
+                  description: |
+                    Opsional. `gemini` | `openai` | `groq` | `anthropic` | `openrouter` | `ollama`;
+                    default `PRIMARY_LLM`. Boleh juga `provider/model` atau string LiteLLM lama
+                    (`gemini/gemini-3.8-flash`, `gpt-4o-mini`, `claude-...`).
+                  examples: [ollama, anthropic, gemini/gemini-3.6-flash]
+                llm_model:
+                  $ref: "#/components/schemas/ModelName"
+                  description: Opsional. Model LLM tanpa awalan provider (mis. `qwen3:8b`); kosong = model default provider.
             encoding:
               audio:
                 contentType: audio/*, application/octet-stream
@@ -62,10 +77,29 @@ paths:
                 job_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                 status: pending
                 message: Audio received and job is now pending.
+                stt_provider: groq
+                stt_model: whisper-large-v3-turbo
+                llm_provider: gemini
+                llm_model: gemini-3.8-flash
         "413":
           description: Berkas melebihi `client_max_body_size` Nginx (500 MB). Balasan berupa HTML dari Nginx.
         "422":
-          $ref: "#/components/responses/ValidationError"
+          description: |
+            Validasi gagal. Pilihan provider/model yang ditolak (provider tidak dikenal, nama model
+            tidak valid, atau provider cloud yang API key-nya kosong) dibalas dengan `detail` berupa
+            string; validasi bawaan FastAPI (mis. `audio` tidak ada) dengan `detail` berupa array.
+            Berkas tidak disimpan dan job tidak dibuat.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [detail]
+                    properties:
+                      detail:
+                        type: string
+                        example: Provider LLM 'anthropic' belum dikonfigurasi di server (API key kosong).
+                  - $ref: "#/components/schemas/ValidationErrorBody"
   /api/v1/transcriptions/{job_id}:
     get:
       tags: [transcriptions]
@@ -97,6 +131,27 @@ paths:
                     const: Job not found
         "422":
           $ref: "#/components/responses/ValidationError"
+  /api/v1/providers:
+    get:
+      tags: [providers]
+      operationId: listProviders
+      summary: Daftar provider STT dan LLM beserta model default masing-masing
+      description: |
+        Dipakai klien untuk menampilkan pilihan provider/model. Setiap provider punya model
+        default (bisa diganti lewat `.env`, mis. `STT_GROQ_MODEL`, `LLM_OLLAMA_MODEL`).
+      responses:
+        "200":
+          description: Provider per jenis
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stt, llm]
+                properties:
+                  stt:
+                    $ref: "#/components/schemas/ProviderGroup"
+                  llm:
+                    $ref: "#/components/schemas/ProviderGroup"
   /api/v1/health/providers:
     get:
       tags: [health]
@@ -157,46 +212,124 @@ components:
     JobStatus:
       type: string
       enum: [pending, processing, completed, failed]
+    ModelName:
+      type: string
+      maxLength: 200
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$"
+    AiChoice:
+      type: object
+      description: |
+        Provider dan model STT/LLM. Saat job diterima: yang diminta (atau default server).
+        Setelah tiap tahap selesai: yang benar-benar dipakai, bisa provider cadangan
+        (`FALLBACK_STT`/`FALLBACK_LLM`).
+      properties:
+        stt_provider:
+          type: [string, "null"]
+        stt_model:
+          type: [string, "null"]
+          description: "`null` pada job yang dibuat sebelum versi 0.2.0 (berarti model default)."
+        llm_provider:
+          type: [string, "null"]
+        llm_model:
+          type: [string, "null"]
+    Selection:
+      type: object
+      required: [provider, model]
+      properties:
+        provider:
+          type: string
+        model:
+          type: string
+    ProviderGroup:
+      type: object
+      required: [default, fallback, providers]
+      properties:
+        default:
+          description: Dipakai bila klien tidak memilih. `null` bila konfigurasi server tidak valid.
+          oneOf:
+            - $ref: "#/components/schemas/Selection"
+            - type: "null"
+        fallback:
+          description: Cadangan bila provider pilihan gagal. `null` bila dimatikan.
+          oneOf:
+            - $ref: "#/components/schemas/Selection"
+            - type: "null"
+        providers:
+          type: array
+          items:
+            type: object
+            required: [id, label, local, configured, available, default_model, models, custom_model_allowed]
+            properties:
+              id:
+                type: string
+                examples: [groq, local, gemini, ollama]
+              label:
+                type: string
+              local:
+                type: boolean
+                description: Berjalan di server sendiri (faster-whisper, Ollama), tanpa API key.
+              configured:
+                type: boolean
+                description: API key terisi; selalu `true` untuk provider lokal.
+              available:
+                type: boolean
+                description: Siap dipakai. Untuk Ollama juga berarti server Ollama menjawab.
+              default_model:
+                type: string
+              models:
+                type: array
+                items:
+                  type: string
+                description: Model default lebih dulu, lalu saran lain.
+              custom_model_allowed:
+                type: boolean
+                description: "`false` = hanya model di `models` yang diterima (faster-whisper)."
     TranscriptionAccepted:
-      type: object
-      required: [job_id, status, message]
-      properties:
-        job_id:
-          type: string
-          format: uuid
-        status:
-          $ref: "#/components/schemas/JobStatus"
-        message:
-          type: string
+      allOf:
+        - type: object
+          required: [job_id, status, message]
+          properties:
+            job_id:
+              type: string
+              format: uuid
+            status:
+              $ref: "#/components/schemas/JobStatus"
+            message:
+              type: string
+        - $ref: "#/components/schemas/AiChoice"
     JobResult:
-      type: object
-      required: [job_id, status]
-      properties:
-        job_id:
-          type: string
-          format: uuid
-        status:
-          $ref: "#/components/schemas/JobStatus"
-        transcript:
-          type: [string, "null"]
-          description: Gabungan teks transkrip semua potongan audio.
-        structured_minutes:
-          type: [string, "null"]
-          description: Notulen dalam format Markdown bebas dari LLM.
+      allOf:
+        - type: object
+          required: [job_id, status]
+          properties:
+            job_id:
+              type: string
+              format: uuid
+            status:
+              $ref: "#/components/schemas/JobStatus"
+            transcript:
+              type: [string, "null"]
+              description: Gabungan teks transkrip semua potongan audio.
+            structured_minutes:
+              type: [string, "null"]
+              description: Notulen dalam format Markdown bebas dari LLM.
+        - $ref: "#/components/schemas/AiChoice"
     WebhookCompleted:
-      type: object
-      required: [job_id, status, transcript, structured_minutes]
-      properties:
-        job_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-          const: completed
-        transcript:
-          type: string
-        structured_minutes:
-          type: string
+      allOf:
+        - type: object
+          required: [job_id, status, transcript, structured_minutes]
+          properties:
+            job_id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              const: completed
+            transcript:
+              type: string
+            structured_minutes:
+              type: string
+        - $ref: "#/components/schemas/AiChoice"
     WebhookFailed:
       type: object
       required: [job_id, status, error]
@@ -210,6 +343,21 @@ components:
         error:
           type: string
           description: Pesan exception mentah dari worker (bisa panjang).
+    ValidationErrorBody:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items: {}
+              msg:
+                type: string
+              type:
+                type: string
   responses:
     ValidationError:
       description: Validasi FastAPI gagal (mis. `audio` tidak ada atau `webhook_url` bukan URL)

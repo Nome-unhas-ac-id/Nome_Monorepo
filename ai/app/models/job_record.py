@@ -17,7 +17,9 @@ class JobRecord(Base):
     file_path = Column(String(255), nullable=False)
     webhook_url = Column(String(255), nullable=True)
     stt_provider = Column(String(50), nullable=False)
+    stt_model = Column(String(255), nullable=True)      # None pada job lama: model default provider
     llm_provider = Column(String(50), nullable=False)
+    llm_model = Column(String(255), nullable=True)
     status = Column(Enum(JobStatus), default=JobStatus.pending, nullable=False)
     transcript = Column(Text, nullable=True)
     structured_minutes = Column(Text, nullable=True)

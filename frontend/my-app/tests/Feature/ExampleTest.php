@@ -42,6 +42,29 @@ class ExampleTest extends TestCase
             ->assertDontSee('500 MB');
     }
 
+    public function test_upload_forms_offer_optional_stt_and_llm_choices(): void
+    {
+        foreach (['/add-memo', '/preview?memo=abc'] as $page) {
+            $this->get($page)
+                ->assertOk()
+                ->assertSee('data-testid="ai-options"', false)
+                ->assertSee('Pengaturan AI (opsional)')
+                ->assertSee('Transkripsi (STT)')
+                ->assertSee('Pembuat notulen (LLM)')
+                ->assertSee('x-model="choice.stt_provider"', false)
+                ->assertSee('x-model.trim="choice.llm_model"', false);
+        }
+    }
+
+    public function test_ai_picker_script_is_served_with_the_ui(): void
+    {
+        $ui = file_get_contents(public_path('js/nome-ui.js'));
+
+        $this->assertStringContainsString("from './ai-options.js'", $ui);
+        $this->assertStringContainsString("api.request('ai/providers')", $ui);
+        $this->assertFileExists(public_path('js/ai-options.js'));
+    }
+
     public function test_local_draft_preview_does_not_show_sample_ai_results(): void
     {
         $this->get('/preview?draft=1')
@@ -62,5 +85,29 @@ class ExampleTest extends TestCase
             ->assertSee("selectedStatus = 'processing'", false)
             ->assertSee("selectedStatus = 'failed'", false)
             ->assertDontSee('selectedCategory');
+    }
+
+    public function test_pages_point_the_api_client_at_the_configured_backend(): void
+    {
+        config(['services.backend.url' => 'https://backend.example.test']);
+
+        $this->get('/memo')
+            ->assertOk()
+            ->assertSee('<meta name="nome-api-base" content="https://backend.example.test/api/">', false);
+    }
+
+    public function test_without_a_backend_url_the_api_client_stays_same_origin(): void
+    {
+        config(['services.backend.url' => '']);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('<meta name="nome-api-base" content="/api/">', false);
+    }
+
+    public function test_frontend_no_longer_serves_its_own_api(): void
+    {
+        $this->postJson('/api/auth/login', ['email' => 'a@b.test', 'password' => 'x'])->assertNotFound();
+        $this->postJson('/api/webhooks/nome-callback', [])->assertNotFound();
     }
 }

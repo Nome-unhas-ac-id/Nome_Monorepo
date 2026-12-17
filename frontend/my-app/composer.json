@@ -6,7 +6,7 @@
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "barryvdh/laravel-dompdf": "^3.1",
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.3",
@@ -46,11 +46,11 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently --kill-others --names=server,queue,vite,scheduler \"composer serve\" \"php artisan queue:work --timeout=65 --tries=1\" \"npm run dev\" \"php artisan schedule:work\""
+            "npx concurrently --kill-others --names=server,vite \"composer serve\" \"npm run dev\""
         ],
         "serve": [
             "Composer\\Config::disableProcessTimeout",
-            "cd public && php -d upload_max_filesize=100M -d post_max_size=110M -S 127.0.0.1:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+            "cd public && php -S 127.0.0.1:8080 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
         ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",

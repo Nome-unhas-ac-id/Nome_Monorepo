@@ -11,6 +11,7 @@ from app.models.job_record import JobRecord, JobStatus
 from app.services.audio_processor import AudioProcessor
 from app.services.stt_factory import STTFactory
 from app.services.llm_factory import LLMFactory
+from app.services.providers import fallback, resolve
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -79,29 +80,33 @@ def process_audio_job(job_id: str):
         logger.info(f"Job {job_id} audio processing completed. {len(chunks)} chunks generated.")
 
         # --- 3. SPEECH-TO-TEXT (Transcription with Fallback) ---
-        primary_stt = job.stt_provider if job.stt_provider else settings.PRIMARY_STT
-        fallback_stt = settings.FALLBACK_STT
+        # Job lama hanya menyimpan provider (mis. "groq-whisper"); resolve()
+        # mengisi model default provider tersebut.
+        primary_stt = resolve("stt", job.stt_provider, job.stt_model)
+        fallback_stt = fallback("stt")
 
         logger.info(f"Transcribing {len(chunks)} chunks [primary={primary_stt}, fallback={fallback_stt}]...")
-        transcript = STTFactory.transcribe_with_fallback(
+        transcript, used_stt = STTFactory.transcribe_with_fallback(
             chunks,
             primary=primary_stt,
             fallback=fallback_stt,
         )
         job.transcript = transcript
+        job.stt_provider, job.stt_model = used_stt.provider.id, used_stt.model
         db.commit()
-        logger.info(f"Job {job_id} transcription completed.")
+        logger.info(f"Job {job_id} transcription completed with {used_stt}.")
 
         # --- 4. LLM SUMMARIZATION (Meeting Minutes with Fallback) ---
-        primary_llm = job.llm_provider if job.llm_provider else settings.PRIMARY_LLM
-        fallback_llm = settings.FALLBACK_LLM
+        primary_llm = resolve("llm", job.llm_provider, job.llm_model)
+        fallback_llm = fallback("llm")
 
         logger.info(f"Starting LLM summarization [primary={primary_llm}, fallback={fallback_llm}]...")
-        structured_minutes = LLMFactory.generate_minutes_with_fallback(
+        structured_minutes, used_llm = LLMFactory.generate_minutes_with_fallback(
             transcript,
-            primary_model=primary_llm,
-            fallback_model=fallback_llm,
+            primary=primary_llm,
+            fallback=fallback_llm,
         )
+        job.llm_provider, job.llm_model = used_llm.provider.id, used_llm.model
 
         # --- 5. SIMPAN HASIL FINAL & CLEANUP ---
         job.structured_minutes = structured_minutes
@@ -123,6 +128,11 @@ def process_audio_job(job_id: str):
                     "status": job.status.value,
                     "transcript": job.transcript,
                     "structured_minutes": job.structured_minutes,
+                    # provider/model yang benar-benar dipakai (bisa cadangan)
+                    "stt_provider": job.stt_provider,
+                    "stt_model": job.stt_model,
+                    "llm_provider": job.llm_provider,
+                    "llm_model": job.llm_model,
                 },
             )
 

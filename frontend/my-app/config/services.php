@@ -1,12 +1,10 @@
 <?php
 
 return [
-    'nome' => [
-        'url' => env('NOME_AI_URL'),
-        'api_key' => env('NOME_AI_API_KEY'),
-        'webhook_secret' => env('NOME_WEBHOOK_SECRET'),
-        'callback_url' => env('NOME_CALLBACK_URL'),
-        'job_timeout_minutes' => (int) env('NOME_JOB_TIMEOUT_MINUTES', 120),
+    // Backend Laravel (repo Nome_Back_End) yang melayani semua /api/*.
+    // Kosongkan hanya bila backend disajikan di origin yang sama.
+    'backend' => [
+        'url' => rtrim((string) env('NOME_BACKEND_URL', ''), '/'),
     ],
 
     /*
