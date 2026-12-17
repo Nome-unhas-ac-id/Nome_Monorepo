@@ -1,0 +1,92 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile # Ubah ke Dockerfile Python
+    container_name: srs_app
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload # Jalankan server FastAPI
+    volumes:
+      - ./:/app # Sesuaikan working directory ke standar Python
+      - audio_data:/app/audio_data # Ubah path penyimpanan lokal
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+    networks:
+      - srs_network
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile # Pastikan Dockerfile ini menginstal FFmpeg
+    container_name: srs_worker
+    restart: unless-stopped
+    command: celery -A app.worker.tasks.celery_app worker --loglevel=info # Ganti queue:work dengan Celery
+    volumes:
+      - ./:/app
+      - audio_data:/app/audio_data
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+    networks:
+      - srs_network
+
+  nginx:
+    image: nginx:alpine
+    container_name: srs_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./:/app
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - app
+    networks:
+      - srs_network
+
+  db:
+    image: mysql:8.0
+    container_name: srs_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-srs_db}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_USER: ${DB_USERNAME:-srs_user}
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - srs_network
+
+  redis:
+    image: redis:alpine
+    container_name: srs_redis
+    restart: unless-stopped
+    networks:
+      - srs_network
+
+  ollama:
+    image: ollama/ollama
+    container_name: srs_ollama
+    profiles:
+      - local  # Aktifkan dengan: docker compose --profile local up -d
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - srs_network
+
+volumes:
+  audio_data:
+  db_data:
+  ollama_data:
+
+networks:
+  srs_network:
