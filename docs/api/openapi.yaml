@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Nome AI Meeting Minutes API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Kontrak layanan AI Nome seperti yang berjalan sekarang (branch `dev`/`main`).
     Backend (repo Nome_Back_End, `app/Services/NomeAiService.php`) dan siapa pun
@@ -16,6 +16,13 @@ info:
     tempat, organisasi, serta istilah (`entities`). Entitas yang ragu diberi
     `uncertain: true`; yang tidak terbaca ditulis `[tidak jelas]`. `glossary` opsional.
 
+    Sejak 0.4.0 (hanya penambahan): API key pengguna boleh dikirim per permintaan
+    (`api_keys`), daftar model diambil langsung dari API provider sesuai key
+    (`POST /api/v1/providers/catalog`), STT `gemini` dan `openrouter` tersedia, dan model
+    lokal bisa diunduh (`/api/v1/local-models`). Provider tanpa key, dengan key yang
+    ditolak, atau model lokal yang belum diunduh tidak dianggap siap; bila PRIMARY belum
+    siap, provider pertama yang siap menjadi default.
+
     Catatan: semua path ditulis tanpa garis miring di akhir. Layanan ini belum
     memiliki autentikasi; jangan buka ke internet tanpa pembatas di depannya.
 servers:
@@ -24,6 +31,7 @@ servers:
 tags:
   - name: transcriptions
   - name: providers
+  - name: local-models
   - name: health
 paths:
   /api/v1/transcriptions:
@@ -50,7 +58,8 @@ paths:
                 stt_provider:
                   type: string
                   description: |
-                    Opsional. `groq` | `openai` | `local`; default `PRIMARY_STT` di `.env` server.
+                    Opsional. `groq` | `openai` | `gemini` | `openrouter` | `local`; default `PRIMARY_STT`
+                    di `.env` server bila siap, selain itu provider pertama yang siap.
                     Boleh juga `provider/model`. Nama lama (`groq-whisper`, `openai-whisper`,
                     `local-whisper`) tetap diterima. Daftar lengkap: `GET /api/v1/providers`.
                   examples: [groq, local, openai/whisper-1]
@@ -78,6 +87,13 @@ paths:
                     prompt STT dan dipakai LLM sebagai acuan ejaan. Tanpa field ini kamus bawaan
                     dialek Makassar/Sulsel tetap dipakai. Melebihi batas dibalas 422 (`detail` string).
                   examples: ["Bappelitbangda\nKaraeng Pattingalloang\nPak Syamsul"]
+                api_keys:
+                  type: string
+                  description: |
+                    Opsional (sejak 0.4.0). Objek JSON API key pengguna, mis. `{"gemini": "..."}`;
+                    kunci: `gemini`, `openai`, `anthropic`, `groq`, `openrouter`. Didahulukan dari key
+                    `.env` server, dibawa ke worker hanya untuk job ini, dan tidak disimpan.
+                  examples: ['{"gemini": "AIza...", "groq": "gsk_..."}']
             encoding:
               audio:
                 contentType: audio/*, application/octet-stream
@@ -101,8 +117,9 @@ paths:
         "422":
           description: |
             Validasi gagal. Pilihan provider/model yang ditolak (provider tidak dikenal, nama model
-            tidak valid, atau provider cloud yang API key-nya kosong) dan `glossary` yang melebihi
-            batas dibalas dengan `detail` berupa
+            tidak valid, provider cloud tanpa API key atau dengan key yang ditolak provider, model
+            lokal yang belum diunduh, belum ada satu pun provider yang siap), `api_keys` yang tidak
+            valid, dan `glossary` yang melebihi batas dibalas dengan `detail` berupa
             string; validasi bawaan FastAPI (mis. `audio` tidak ada) dengan `detail` berupa array.
             Berkas tidak disimpan dan job tidak dibuat.
           content:
@@ -114,7 +131,7 @@ paths:
                     properties:
                       detail:
                         type: string
-                        example: Provider LLM 'anthropic' belum dikonfigurasi di server (API key kosong).
+                        example: Belum ada model STT (transkripsi) yang bisa dipakai. Masukkan minimal 1 API key (Groq, OpenAI, Gemini atau OpenRouter) atau unduh model Whisper lokal di Pengaturan.
                   - $ref: "#/components/schemas/ValidationErrorBody"
   /api/v1/transcriptions/{job_id}:
     get:
@@ -151,13 +168,94 @@ paths:
     get:
       tags: [providers]
       operationId: listProviders
-      summary: Daftar provider STT dan LLM beserta model default masing-masing
+      summary: Daftar provider STT dan LLM beserta model default masing-masing (key server)
       description: |
         Dipakai klien untuk menampilkan pilihan provider/model. Setiap provider punya model
         default (bisa diganti lewat `.env`, mis. `STT_GROQ_MODEL`, `LLM_OLLAMA_MODEL`).
+        Hanya memakai API key `.env` server; untuk key pengguna pakai `POST /api/v1/providers/catalog`.
       responses:
         "200":
           description: Provider per jenis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderCatalog"
+  /api/v1/providers/catalog:
+    post:
+      tags: [providers]
+      operationId: providerCatalog
+      summary: Provider dan model yang disediakan API key pengguna
+      description: |
+        Sejak 0.4.0. Daftar model diambil langsung dari API provider dengan key pengguna (atau
+        key server bila pengguna tidak punya) dan disimpan di memori per key selama
+        `MODEL_CATALOG_TTL` detik. Provider yang tidak terjangkau memakai daftar saran bawaan.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                api_keys:
+                  type: [object, "null"]
+                  additionalProperties:
+                    type: [string, "null"]
+                  examples: [{gemini: "AIza..."}]
+      responses:
+        "200":
+          description: Provider per jenis untuk pengguna ini
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderCatalog"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/providers/verify-key:
+    post:
+      tags: [providers]
+      operationId: verifyProviderKey
+      summary: Periksa API key ke provider-nya
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, api_key]
+              properties:
+                provider:
+                  type: string
+                  enum: [gemini, openai, anthropic, groq, openrouter]
+                api_key:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Hasil pemeriksaan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, message]
+                properties:
+                  valid:
+                    type: [boolean, "null"]
+                    description: "`true` diterima, `false` ditolak, `null` provider tidak terjangkau."
+                  message:
+                    type: string
+                  stt_models:
+                    type: [integer, "null"]
+                  llm_models:
+                    type: [integer, "null"]
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/local-models:
+    get:
+      tags: [local-models]
+      operationId: listLocalModels
+      summary: Model Whisper (STT) dan Ollama (LLM) lokal yang terpasang atau bisa diunduh
+      responses:
+        "200":
+          description: Model lokal per jenis
           content:
             application/json:
               schema:
@@ -165,9 +263,52 @@ paths:
                 required: [stt, llm]
                 properties:
                   stt:
-                    $ref: "#/components/schemas/ProviderGroup"
+                    $ref: "#/components/schemas/LocalModelGroup"
                   llm:
-                    $ref: "#/components/schemas/ProviderGroup"
+                    $ref: "#/components/schemas/LocalModelGroup"
+    post:
+      tags: [local-models]
+      operationId: downloadLocalModel
+      summary: Unduh model lokal di latar belakang
+      description: |
+        Hanya model di `LOCAL_STT_DOWNLOADS` / `OLLAMA_DOWNLOADS` (plus model default server).
+        Model yang sudah terpasang dibalas `status: installed`; unduhan yang sedang berjalan tidak
+        dimulai ulang. Model tidak diizinkan atau Ollama mati dibalas 422 (`detail` string).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, model]
+              properties:
+                kind:
+                  type: string
+                  enum: [stt, llm]
+                model:
+                  type: string
+                  examples: [large-v3-turbo, qwen3:4b]
+      responses:
+        "202":
+          description: Unduhan dimulai (atau sudah terpasang)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  model:
+                    type: string
+                  status:
+                    type: string
+                    enum: [installed, downloading]
+                  progress:
+                    type: [number, "null"]
+                  error:
+                    type: [string, "null"]
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /api/v1/health/providers:
     get:
       tags: [health]
@@ -287,12 +428,74 @@ components:
           type: string
         model:
           type: string
+    ProviderCatalog:
+      type: object
+      required: [stt, llm]
+      properties:
+        stt:
+          $ref: "#/components/schemas/ProviderGroup"
+        llm:
+          $ref: "#/components/schemas/ProviderGroup"
+        keys:
+          type: array
+          description: Sejak 0.4.0. Status API key per provider (nilai key tidak pernah dikirim).
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              source:
+                type: [string, "null"]
+                enum: [user, server, null]
+              valid:
+                type: [boolean, "null"]
+              error:
+                type: [string, "null"]
+              stt_models:
+                type: [integer, "null"]
+              llm_models:
+                type: [integer, "null"]
+    LocalModelGroup:
+      type: object
+      required: [online, models]
+      properties:
+        online:
+          type: boolean
+          description: "`false` untuk LLM bila Ollama tidak berjalan."
+        models:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              size_mb:
+                type: [integer, "null"]
+              installed:
+                type: boolean
+              downloadable:
+                type: boolean
+              status:
+                type: string
+                enum: [installed, downloading, failed, not_installed]
+              progress:
+                type: [number, "null"]
+              error:
+                type: [string, "null"]
     ProviderGroup:
       type: object
       required: [default, fallback, providers]
       properties:
+        ready:
+          type: boolean
+          description: Sejak 0.4.0. `false` bila belum ada satu pun provider yang siap untuk jenis ini.
+        message:
+          type: [string, "null"]
+          description: Sejak 0.4.0. Petunjuk untuk pengguna bila `ready` false (isi API key atau unduh model lokal).
         default:
-          description: Dipakai bila klien tidak memilih. `null` bila konfigurasi server tidak valid.
+          description: Dipakai bila klien tidak memilih. `null` bila belum ada provider yang siap.
           oneOf:
             - $ref: "#/components/schemas/Selection"
             - type: "null"
@@ -320,14 +523,25 @@ components:
                 description: API key terisi; selalu `true` untuk provider lokal.
               available:
                 type: boolean
-                description: Siap dipakai. Untuk Ollama juga berarti server Ollama menjawab.
+                description: Siap dipakai. Provider cloud punya key yang tidak ditolak; provider lokal punya model terpasang.
+              key_source:
+                type: [string, "null"]
+                enum: [user, server, null]
+                description: Sejak 0.4.0. Asal API key yang dipakai.
+              models_source:
+                type: string
+                enum: [live, suggested, installed]
+                description: Sejak 0.4.0. `live` dari API provider, `suggested` saran bawaan, `installed` model lokal terpasang.
+              error:
+                type: [string, "null"]
+                description: Sejak 0.4.0. Mis. key ditolak, daftar model gagal diambil, Ollama mati.
               default_model:
                 type: string
               models:
                 type: array
                 items:
                   type: string
-                description: Model default lebih dulu, lalu saran lain.
+                description: Model yang disediakan key (atau terpasang), default lebih dulu, lalu saran lain, lalu sisanya urut abjad.
               custom_model_allowed:
                 type: boolean
                 description: "`false` = hanya model di `models` yang diterima (faster-whisper)."
