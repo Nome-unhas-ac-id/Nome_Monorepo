@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Nome AI Meeting Minutes API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Kontrak layanan AI Nome seperti yang berjalan sekarang (branch `dev`/`main`).
     Backend (repo Nome_Back_End, `app/Services/NomeAiService.php`) dan siapa pun
@@ -9,6 +9,12 @@ info:
 
     Alur: unggah audio -> terima `job_id` (202) -> tunggu webhook atau cek
     `GET /api/v1/transcriptions/{job_id}` sampai status `completed` atau `failed`.
+
+    Sejak 0.3.0 alur dialek berjalan otomatis tanpa isian tambahan: kamus bawaan
+    dialek Makassar/Sulsel dikirim sebagai prompt ke STT, lalu LLM merapikan
+    transkrip ke bahasa Indonesia baku (`clean_transcript`) dan mengekstrak nama,
+    tempat, organisasi, serta istilah (`entities`). Entitas yang ragu diberi
+    `uncertain: true`; yang tidak terbaca ditulis `[tidak jelas]`. `glossary` opsional.
 
     Catatan: semua path ditulis tanpa garis miring di akhir. Layanan ini belum
     memiliki autentikasi; jangan buka ke internet tanpa pembatas di depannya.
@@ -63,6 +69,15 @@ paths:
                 llm_model:
                   $ref: "#/components/schemas/ModelName"
                   description: Opsional. Model LLM tanpa awalan provider (mis. `qwen3:8b`); kosong = model default provider.
+                glossary:
+                  type: string
+                  maxLength: 1000
+                  description: |
+                    Opsional (sejak 0.3.0). Nama/istilah dengan ejaan resmi, dipisah baris baru, koma,
+                    atau titik koma; maks 50 istilah, masing-masing maks 80 karakter. Diutamakan di
+                    prompt STT dan dipakai LLM sebagai acuan ejaan. Tanpa field ini kamus bawaan
+                    dialek Makassar/Sulsel tetap dipakai. Melebihi batas dibalas 422 (`detail` string).
+                  examples: ["Bappelitbangda\nKaraeng Pattingalloang\nPak Syamsul"]
             encoding:
               audio:
                 contentType: audio/*, application/octet-stream
@@ -86,7 +101,8 @@ paths:
         "422":
           description: |
             Validasi gagal. Pilihan provider/model yang ditolak (provider tidak dikenal, nama model
-            tidak valid, atau provider cloud yang API key-nya kosong) dibalas dengan `detail` berupa
+            tidak valid, atau provider cloud yang API key-nya kosong) dan `glossary` yang melebihi
+            batas dibalas dengan `detail` berupa
             string; validasi bawaan FastAPI (mis. `audio` tidak ada) dengan `detail` berupa array.
             Berkas tidak disimpan dan job tidak dibuat.
           content:
@@ -216,6 +232,37 @@ components:
       type: string
       maxLength: 200
       pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$"
+    CleanTranscript:
+      type: [string, "null"]
+      description: |
+        Opsional (sejak 0.3.0). Transkrip yang dirapikan LLM ke bahasa Indonesia baku dengan
+        ejaan entitas yang konsisten; bagian yang tidak terbaca ditulis `[tidak jelas]`.
+        `null` bila job belum selesai, dibuat sebelum 0.3.0, atau server mematikan
+        `TRANSCRIPT_CLEANUP`. Bila LLM gagal merapikan suatu bagian, bagian itu berisi teks mentah.
+    Entity:
+      type: object
+      required: [text, type, uncertain]
+      properties:
+        text:
+          type: string
+          description: Ejaan entitas, atau `[tidak jelas]` bila tidak terbaca.
+          examples: [Andi Baso, Sungguminasa, "[tidak jelas]"]
+        type:
+          type: string
+          enum: [person, place, organization, term]
+        uncertain:
+          type: boolean
+          description: |
+            `true` bila ejaan atau kebenarannya belum pasti: LLM ragu, kata itu didengar STT dengan
+            skor keyakinan rendah (bila provider menyediakan skor), atau tidak terbaca. Jangan
+            diperlakukan sebagai fakta tanpa diperiksa manusia.
+    Entities:
+      type: [array, "null"]
+      description: |
+        Opsional (sejak 0.3.0). Nama orang, tempat, organisasi, dan istilah dari transkrip, tanpa
+        duplikat. `null` dengan syarat yang sama seperti `clean_transcript`; `[]` bila tidak ada.
+      items:
+        $ref: "#/components/schemas/Entity"
     AiChoice:
       type: object
       description: |
@@ -310,6 +357,10 @@ components:
             transcript:
               type: [string, "null"]
               description: Gabungan teks transkrip semua potongan audio.
+            clean_transcript:
+              $ref: "#/components/schemas/CleanTranscript"
+            entities:
+              $ref: "#/components/schemas/Entities"
             structured_minutes:
               type: [string, "null"]
               description: Notulen dalam format Markdown bebas dari LLM.
@@ -327,6 +378,10 @@ components:
               const: completed
             transcript:
               type: string
+            clean_transcript:
+              $ref: "#/components/schemas/CleanTranscript"
+            entities:
+              $ref: "#/components/schemas/Entities"
             structured_minutes:
               type: string
         - $ref: "#/components/schemas/AiChoice"

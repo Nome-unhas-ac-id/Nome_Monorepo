@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -84,6 +85,51 @@ def test_hasil_job_menyertakan_provider_dan_model(client):
     job_id = upload(client, llm_provider="ollama").json()["job_id"]
     body = client.get(f"/api/v1/transcriptions/{job_id}").json()
     assert (body["llm_provider"], body["llm_model"]) == ("ollama", "qwen3:4b")
+
+
+def test_glosarium_opsional_disimpan_rapi(client):
+    response = upload(client, glossary="Bappelitbangda, Karaeng Pattingalloang\n\nbappelitbangda")
+    assert response.status_code == 202
+    assert record(response.json()["job_id"]).glossary == "Bappelitbangda\nKaraeng Pattingalloang"
+
+
+def test_tanpa_glosarium_kolom_kosong(client):
+    response = upload(client, glossary="  ")
+    assert response.status_code == 202
+    assert record(response.json()["job_id"]).glossary is None
+
+
+def test_glosarium_terlalu_panjang_ditolak_422(client):
+    response = upload(client, glossary="x" * 1001)
+    assert response.status_code == 422
+    assert "Glosarium" in response.json()["detail"]
+    assert client.queued == []
+
+
+def test_hasil_job_menyertakan_transkrip_rapi_dan_entitas(client):
+    job_id = upload(client).json()["job_id"]
+    body = client.get(f"/api/v1/transcriptions/{job_id}").json()
+    assert body["clean_transcript"] is None and body["entities"] is None  # belum diproses
+
+    db = SessionLocal()
+    job = db.query(JobRecord).filter(JobRecord.id == job_id).one()
+    job.clean_transcript = "Rapat dimulai."
+    job.entities = json.dumps([{"text": "[tidak jelas]", "type": "person", "uncertain": True}])
+    db.commit()
+    db.close()
+
+    body = client.get(f"/api/v1/transcriptions/{job_id}").json()
+    assert body["clean_transcript"] == "Rapat dimulai."
+    assert body["entities"] == [{"text": "[tidak jelas]", "type": "person", "uncertain": True}]
+
+
+def test_entitas_rusak_di_database_dibaca_null(client):
+    job_id = upload(client).json()["job_id"]
+    db = SessionLocal()
+    db.query(JobRecord).filter(JobRecord.id == job_id).update({"entities": "{rusak"})
+    db.commit()
+    db.close()
+    assert client.get(f"/api/v1/transcriptions/{job_id}").json()["entities"] is None
 
 
 def test_daftar_provider(client, monkeypatch):

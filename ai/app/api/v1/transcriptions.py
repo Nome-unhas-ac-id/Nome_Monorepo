@@ -9,7 +9,8 @@ from typing import Optional
 from app.core.config import settings
 from app.database.session import get_db
 from app.models.job_record import JobRecord, JobStatus
-from app.schemas.transcription import TranscriptionResponse, JobResultResponse
+from app.schemas.transcription import TranscriptionResponse, JobResultResponse, load_entities
+from app.services.lexicon import GlossaryError, parse_glossary
 from app.services.providers import ProviderSelectionError, resolve
 from app.worker.tasks import process_audio_job
 
@@ -24,6 +25,7 @@ async def create_transcription_job(
     stt_model: Optional[str] = Form(None),
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
+    glossary: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -36,6 +38,9 @@ async def create_transcription_job(
     - **llm_provider** *(opsional)*: `gemini` | `openai` | `groq` | `anthropic` | `openrouter` | `ollama`.
       Default `PRIMARY_LLM`.
     - **llm_model** *(opsional)*: model LLM tanpa awalan provider; default model provider tersebut.
+    - **glossary** *(opsional)*: nama/istilah dengan ejaan resmi, dipisah baris baru, koma,
+      atau titik koma (maks 50 istilah, 1000 karakter). Tanpa glosarium, kamus bawaan
+      dialek Makassar/Sulsel tetap dipakai.
 
     Nama lama tetap diterima (`groq-whisper`, `gemini/gemini-3.8-flash`, ...).
     Daftar provider dan model default: `GET /api/v1/providers`.
@@ -43,7 +48,8 @@ async def create_transcription_job(
     try:
         stt = resolve("stt", stt_provider, stt_model, require_configured=True)
         llm = resolve("llm", llm_provider, llm_model, require_configured=True)
-    except ProviderSelectionError as e:
+        glossary_terms = parse_glossary(glossary)
+    except (ProviderSelectionError, GlossaryError) as e:
         raise HTTPException(status_code=422, detail=str(e))
 
     os.makedirs(settings.AUDIO_DIR, exist_ok=True)
@@ -64,6 +70,7 @@ async def create_transcription_job(
         stt_model=stt.model,
         llm_provider=llm.provider.id,
         llm_model=llm.model,
+        glossary="\n".join(glossary_terms) or None,
         status=JobStatus.pending,
     )
     db.add(job_record)
@@ -98,6 +105,8 @@ def get_transcription_result(job_id: str, db: Session = Depends(get_db)):
         job_id=job_record.id,
         status=job_record.status,
         transcript=job_record.transcript,
+        clean_transcript=job_record.clean_transcript,
+        entities=load_entities(job_record.entities),
         structured_minutes=job_record.structured_minutes,
         stt_provider=job_record.stt_provider,
         stt_model=job_record.stt_model,

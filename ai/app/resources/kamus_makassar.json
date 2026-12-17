@@ -1,0 +1,41 @@
+{
+  "_keterangan": "Kamus bawaan dialek Makassar/Sulawesi Selatan. 'contoh_stt' dikirim ke STT sebagai prompt (gaya bahasa), 'istilah' dan 'tempat' membantu ejaan, 'partikel' dan 'kata' memberi padanan baku untuk LLM. Boleh ditambah; prompt STT otomatis dipangkas agar muat (~200 token).",
+  "contoh_stt": "Iye', Daeng. Tidak apa-apa ji, nanti kita bahas lagi pale. Sudah mi dikirim? Di mana ki tadi? Belum pi selesai, kodong. Tawwa, bagus di'?",
+  "partikel": {
+    "ji": "penegas 'saja/kok' (mis. 'tidak apa-apa ji' = tidak apa-apa kok)",
+    "mi": "penanda 'sudah' atau '-lah' (mis. 'sudah mi' = sudah; 'pergi mi' = pergilah)",
+    "pi": "penanda 'nanti/dulu/baru' (mis. 'belum pi' = belum juga; 'besok pi' = nanti besok)",
+    "ki": "kata ganti hormat 'Anda/Bapak/Ibu' sebagai akhiran (mis. 'di mana ki?' = Anda di mana?)",
+    "ta": "kepunyaan hormat 'Anda' (mis. 'rumah ta' = rumah Anda)",
+    "ko": "kata ganti akrab 'kamu' (mis. 'mau ko ke mana?' = kamu mau ke mana?)",
+    "ka": "akhiran 'saya' (mis. 'lapar ka' = saya lapar)",
+    "na": "'dia/-nya' (mis. 'na bilang' = dia bilang)",
+    "mo": "penegas '-lah/saja' (mis. 'sebentar mo' = sebentar saja)",
+    "pale": "'kalau begitu/jadi' (mis. 'iya pale' = ya sudah kalau begitu)",
+    "di'": "penegas meminta persetujuan 'ya?' (mis. 'bagus di'?' = bagus, ya?)",
+    "iye'": "'iya' (sopan)",
+    "tawwa": "seruan kagum 'wah'",
+    "kodong": "'kasihan'",
+    "sumpe'": "'sungguh'"
+  },
+  "kata": {
+    "bede": "'katanya'",
+    "ndak": "'tidak'",
+    "baku": "'saling' (mis. 'baku tunggu' = saling menunggu)",
+    "kasi'": "'membuat/memberi' (mis. 'kasi bersih' = bersihkan)",
+    "ces": "'teman' (akrab)",
+    "daeng": "sapaan 'kakak/abang'; juga gelar, tulis kapital di depan nama (Daeng ...)",
+    "karaeng": "gelar bangsawan Makassar, tulis kapital di depan nama (Karaeng ...)",
+    "andi": "gelar bangsawan Bugis, tulis kapital di depan nama (Andi ...)"
+  },
+  "istilah": [
+    "Daeng", "Karaeng", "Andi", "Pemprov Sulsel", "Pemkot Makassar", "Unhas", "UNM", "UIN Alauddin",
+    "tudang sipulung", "siri' na pacce", "pammali"
+  ],
+  "tempat": [
+    "Makassar", "Sulawesi Selatan", "Gowa", "Sungguminasa", "Maros", "Takalar", "Jeneponto", "Bantaeng",
+    "Bulukumba", "Sinjai", "Bone", "Watampone", "Soppeng", "Wajo", "Sengkang", "Sidrap", "Pinrang",
+    "Parepare", "Barru", "Pangkep", "Enrekang", "Tana Toraja", "Toraja Utara", "Palopo", "Luwu",
+    "Selayar", "Losari", "Panakkukang", "Tamalanrea", "Rappocini", "Biringkanaya", "Mamajang"
+  ]
+}

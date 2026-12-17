@@ -110,8 +110,12 @@ sequenceDiagram
 │   │   └── transcription.py     # Pydantic schemas (request/response)
 │   ├── services/
 │   │   ├── audio_processor.py   # FFmpeg: downsampling & chunking
-│   │   ├── stt_factory.py       # Factory Pattern: Groq/OpenAI/LocalWhisper
-│   │   └── llm_factory.py       # Factory Pattern: LiteLLM (semua provider LLM)
+│   │   ├── stt_factory.py       # Factory Pattern: Groq/OpenAI/LocalWhisper + skor keyakinan
+│   │   ├── llm_factory.py       # Factory Pattern: LiteLLM (semua provider LLM)
+│   │   ├── lexicon.py           # Kamus dialek -> prompt STT, glosarium opsional
+│   │   └── transcript_cleaner.py # Tahap kedua: transkrip baku + entitas (uncertain)
+│   ├── resources/
+│   │   └── kamus_makassar.json  # Kamus bawaan Makassar/Sulsel (boleh ditambah)
 │   ├── worker/
 │   │   └── tasks.py             # Celery task: orkestrasi pemrosesan
 │   └── main.py                  # Titik masuk aplikasi FastAPI
@@ -141,6 +145,14 @@ sequenceDiagram
   - `local` — faster-whisper pada CPU lokal (default `small`, tanpa biaya API)
 
 - **🧠 Dukungan LLM Universal via LiteLLM** — Satu antarmuka untuk semua provider: Google Gemini, Groq (Llama), OpenAI (GPT), Anthropic (Claude), OpenRouter, dan Ollama (model lokal).
+
+- **🗣️ Dialek Makassar/Sulsel Otomatis** — Pengguna cukup mengunggah audio, tanpa mengisi istilah apa pun:
+  1. Kamus bawaan (`app/resources/kamus_makassar.json`: partikel *ji, mi, ki, pale, di'*, sapaan, nama tempat Sulsel) dikirim sebagai prompt ke semua provider STT, dengan bahasa `id`.
+  2. Bila provider memberi skor keyakinan (Groq/OpenAI `whisper-*` per segmen, `gpt-*-transcribe` per token, faster-whisper per kata), bagian yang skornya rendah ditandai.
+  3. LLM merapikan transkrip ke bahasa Indonesia baku (`clean_transcript`) dan mengekstrak nama orang, tempat, organisasi, dan istilah (`entities`). LLM dilarang menebak: entitas ragu diberi `uncertain: true`, yang tak terbaca ditulis `[tidak jelas]`. Entitas dari bagian yang skor STT-nya rendah selalu dipaksa `uncertain: true` oleh kode.
+  4. Notulen dibuat dari transkrip yang sudah rapi; nama yang ragu ditulis dengan `(?)`.
+
+  Field `glossary` (opsional) menambah ejaan resmi milik pengguna. JSON rusak dari LLM tidak menggagalkan job; bagian itu memakai teks mentah.
 
 - **🎧 Penanganan File Audio Besar (hingga 500 MB)** — Nginx dikonfigurasi dengan `client_max_body_size 500M` dan timeout 300 detik. Audio secara otomatis di-*downsample* (16 kHz mono) dan dipotong menjadi segmen 10 menit sebelum diproses.
 
@@ -230,6 +242,21 @@ ditolak (HTTP 422) bila dipilih pengguna.
 | `DEFAULT_LOCAL_STT_MODEL` | `small` | — | Nama lama `STT_LOCAL_MODEL`; dibaca bila yang baru kosong |
 | `DEFAULT_LOCAL_LLM_MODEL` | `qwen3:4b` | — | Nama lama `LLM_OLLAMA_MODEL`; dibaca bila yang baru kosong |
 | `DOWNLOAD_LOCAL_LLM` | `true` \| `false` | `false` | Jika `true`, skrip `setup_local_models.sh` akan otomatis menarik model Ollama default |
+| `OLLAMA_NUM_CTX` | `8192` | `8192` | Panjang konteks Ollama (token). Default bawaan Ollama memotong prompt panjang diam-diam |
+
+#### 🗣️ Dialek & Perapian Transkrip
+
+Semua aktif secara default; pengguna tidak perlu mengisi apa pun.
+
+| Variabel | Default | Deskripsi |
+|---|---|---|
+| `STT_LANGUAGE` | `id` | Bahasa audio untuk STT. Kosongkan untuk deteksi otomatis |
+| `STT_DIALECT_PROMPT` | `true` | Kirim kamus bawaan Makassar/Sulsel sebagai prompt STT (dipangkas ±200 token) |
+| `STT_LOW_CONFIDENCE` | `0.4` | Ambang skor keyakinan STT (0–1); di bawahnya kata ditandai ragu |
+| `TRANSCRIPT_CLEANUP` | `true` | Tahap kedua LLM: rapikan transkrip + ekstrak entitas. `false` = notulen langsung dari transkrip mentah |
+| `CLEANUP_CHUNK_CHARS` | `3000` | Panjang potongan transkrip per panggilan LLM saat merapikan |
+
+Kamus bisa ditambah di `app/resources/kamus_makassar.json` tanpa mengubah kode.
 
 #### 📁 Storage Paths (Opsional)
 
@@ -354,7 +381,7 @@ curl http://localhost:8000/api/v1/health/providers
 
 Swagger UI interaktif tersedia di: **`http://<host>:8000/docs`**
 
-Kontrak API yang menjadi acuan backend dan frontend ada di [`docs/openapi.yaml`](docs/openapi.yaml). Perubahan endpoint, nama field, atau payload webhook harus memperbarui file itu lebih dulu.
+Kontrak API yang menjadi acuan backend dan frontend ada di [`docs/api/openapi.yaml`](../docs/api/openapi.yaml). Perubahan endpoint, nama field, atau payload webhook harus memperbarui file itu lebih dulu.
 
 > [!IMPORTANT]
 > Tulis path **tanpa** garis miring di akhir (`/api/v1/transcriptions`). Dengan garis miring, FastAPI membalas redirect `307` yang di belakang Nginx bisa mengarah ke host tanpa port dan membuat unggahan gagal.

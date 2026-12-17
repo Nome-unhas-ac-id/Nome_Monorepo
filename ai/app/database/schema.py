@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 _ADDED_COLUMNS = (
     ("job_records", "stt_model", "VARCHAR(255) NULL"),
     ("job_records", "llm_model", "VARCHAR(255) NULL"),
+    ("job_records", "glossary", "TEXT NULL"),
+    # LONGTEXT valid di MySQL; SQLite menerima nama tipe apa pun (afinitas TEXT).
+    ("job_records", "clean_transcript", "LONGTEXT NULL"),
+    ("job_records", "entities", "LONGTEXT NULL"),
 )
 
 
