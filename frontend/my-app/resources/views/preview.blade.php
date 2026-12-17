@@ -27,8 +27,10 @@
             </div>
             <div class="rounded-2xl border border-[#d9d9d9] p-5 space-y-2">
                 <label for="memo-audio" class="block text-sm font-semibold">Unggah / Ganti Audio</label>
+                @include('partials.ai-options')
                 <input id="memo-audio" type="file" accept=".mp3,.wav,.m4a,.ogg" @change="upload($event)" :disabled="busy || processing" class="text-sm max-w-full">
                 <p class="text-xs text-black/55">MP3, WAV, M4A, OGG; maksimal 100 MB. Hasil baru menggantikan ringkasan lama setelah berhasil diproses.</p>
+                <p x-show="aiUsed" class="text-xs text-black/55">AI terakhir: <span x-text="aiUsed"></span></p>
                 <button x-show="error && processing" type="button" @click="poll()" class="text-sm underline">Periksa Status Lagi</button>
             </div>
             <details class="rounded-2xl border border-[#d9d9d9] bg-white p-6">

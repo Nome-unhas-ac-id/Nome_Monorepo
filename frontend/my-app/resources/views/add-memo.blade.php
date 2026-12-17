@@ -201,7 +201,7 @@
                     await api.request('memos/' + this.serverMemoId, { method: 'PUT', body: { ...payload, letter: this.includeLetter ? payload.letter : null } });
                 }
                 if (this.uploadedFile) {
-                    const body = new FormData();
+                    const body = this.$store.nomeAi.append(new FormData());
                     body.append('audio', this.uploadedFile);
                     await api.request('memos/' + this.serverMemoId + '/upload-audio', { method: 'POST', body });
                 }
@@ -471,6 +471,7 @@
                 </div>
             </div>
             <p x-show="errors.audio" x-text="errors.audio" role="alert" class="text-sm text-red-700"></p>
+            @include('partials.ai-options')
         </div>
 
         <!-- 5. GENERATIVE CTA ACTION BAR -->
