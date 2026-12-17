@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+python-multipart
+celery
+redis
+sqlalchemy
+pymysql
+pydantic
+requests
+groq
+openai
+google-generativeai
+faster-whisper
+litellm
