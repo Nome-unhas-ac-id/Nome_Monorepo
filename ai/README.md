@@ -68,7 +68,7 @@ sequenceDiagram
     participant LLM as 🧠 LLM Provider
     participant MySQL as 🗄️ MySQL
 
-    Client->>Nginx: POST /api/v1/transcriptions/ (audio file, max 500MB)
+    Client->>Nginx: POST /api/v1/transcriptions (audio file, max 500MB)
     Nginx->>FastAPI: Proxy request (timeout 300s)
     FastAPI->>MySQL: INSERT job_record (status=pending)
     FastAPI->>Redis: Enqueue task process_audio_job(job_id)
@@ -325,7 +325,7 @@ docker compose ps
 docker compose logs -f app worker
 
 # Uji health check endpoint
-curl http://localhost:8000/health
+curl http://localhost:8000/api/v1/health/providers
 ```
 
 > [!NOTE]
@@ -337,12 +337,17 @@ curl http://localhost:8000/health
 
 Swagger UI interaktif tersedia di: **`http://<host>:8000/docs`**
 
+Kontrak API yang menjadi acuan backend dan frontend ada di [`docs/openapi.yaml`](docs/openapi.yaml). Perubahan endpoint, nama field, atau payload webhook harus memperbarui file itu lebih dulu.
+
+> [!IMPORTANT]
+> Tulis path **tanpa** garis miring di akhir (`/api/v1/transcriptions`). Dengan garis miring, FastAPI membalas redirect `307` yang di belakang Nginx bisa mengarah ke host tanpa port dan membuat unggahan gagal.
+
 > [!TIP]
 > Saat menggunakan Ngrok atau URL publik, ganti `<host>` dengan URL Ngrok Anda. Lihat [panduan Ngrok](#menggunakan-ngrok-untuk-integrasi-frontend) di bagian Troubleshooting.
 
 ---
 
-### `POST /api/v1/transcriptions/`
+### `POST /api/v1/transcriptions`
 
 Mengunggah file audio rapat dan mendaftarkan job transkripsi. Endpoint ini bersifat **non-blocking** — respons langsung dikirim tanpa menunggu pemrosesan selesai.
 
@@ -367,11 +372,11 @@ Mengunggah file audio rapat dan mendaftarkan job transkripsi. Endpoint ini bersi
 
 ```bash
 # Upload dengan provider default (dari .env)
-curl -X POST http://localhost:8000/api/v1/transcriptions/ \
+curl -X POST http://localhost:8000/api/v1/transcriptions \
   -F "audio=@/path/to/rapat_bulanan.mp3"
 
 # Upload dengan override provider spesifik
-curl -X POST http://localhost:8000/api/v1/transcriptions/ \
+curl -X POST http://localhost:8000/api/v1/transcriptions \
   -F "audio=@/path/to/rapat_bulanan.mp3" \
   -F "stt_provider=openai-whisper" \
   -F "llm_provider=gpt-4o-mini" \
@@ -559,7 +564,7 @@ Ngrok akan menampilkan halaman peringatan browser pada request pertama. Untuk me
 
 ```javascript
 // Contoh dengan JavaScript Fetch API
-const response = await fetch('https://abcd-12-34-56-78.ngrok-free.app/api/v1/transcriptions/', {
+const response = await fetch('https://abcd-12-34-56-78.ngrok-free.app/api/v1/transcriptions', {
   method: 'POST',
   headers: {
     'ngrok-skip-browser-warning': 'true'   // <-- Header wajib ditambahkan

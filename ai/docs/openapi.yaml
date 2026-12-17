@@ -1,0 +1,232 @@
+openapi: 3.1.0
+info:
+  title: Nome AI Meeting Minutes API
+  version: 0.1.0
+  description: |
+    Kontrak layanan AI Nome seperti yang berjalan sekarang (branch `dev`/`main`).
+    Backend (repo Nome_Back_End, `app/Services/NomeAiService.php`) dan siapa pun
+    yang mengintegrasikan layanan ini mengikuti file ini.
+
+    Alur: unggah audio -> terima `job_id` (202) -> tunggu webhook atau cek
+    `GET /api/v1/transcriptions/{job_id}` sampai status `completed` atau `failed`.
+
+    Catatan: semua path ditulis tanpa garis miring di akhir. Layanan ini belum
+    memiliki autentikasi; jangan buka ke internet tanpa pembatas di depannya.
+servers:
+  - url: http://localhost:8000
+    description: Docker Compose lokal (Nginx -> FastAPI)
+tags:
+  - name: transcriptions
+  - name: health
+paths:
+  /api/v1/transcriptions:
+    post:
+      tags: [transcriptions]
+      operationId: createTranscriptionJob
+      summary: Unggah audio rapat dan antrekan job transkripsi + notulen
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: Berkas audio apa pun yang bisa dibaca FFmpeg (mp3, wav, m4a, ogg, flac, ...). Maks 500 MB (batas Nginx).
+                webhook_url:
+                  type: string
+                  format: uri
+                  description: URL yang dipanggil dengan HTTP POST saat job selesai (berhasil maupun gagal). Lihat bagian `webhooks`.
+                stt_provider:
+                  type: string
+                  enum: [groq-whisper, openai-whisper, local-whisper]
+                  description: Opsional. Default `PRIMARY_STT` di `.env` server.
+                llm_provider:
+                  type: string
+                  maxLength: 50
+                  description: Opsional, format LiteLLM (mis. `gemini/gemini-1.5-flash`, `ollama/qwen3:4b`). Default `PRIMARY_LLM`.
+            encoding:
+              audio:
+                contentType: audio/*, application/octet-stream
+      responses:
+        "202":
+          description: Job diterima dan masuk antrean
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptionAccepted"
+              example:
+                job_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                status: pending
+                message: Audio received and job is now pending.
+        "413":
+          description: Berkas melebihi `client_max_body_size` Nginx (500 MB). Balasan berupa HTML dari Nginx.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/transcriptions/{job_id}:
+    get:
+      tags: [transcriptions]
+      operationId: getTranscriptionJob
+      summary: Ambil status dan hasil job
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Status terkini. `transcript` dan `structured_minutes` terisi saat `completed`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobResult"
+        "404":
+          description: Job tidak ditemukan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                    const: Job not found
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/v1/health/providers:
+    get:
+      tags: [health]
+      operationId: checkProvidersHealth
+      summary: Cek ketersediaan API key provider dan Ollama
+      responses:
+        "200":
+          description: Status layanan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, providers]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  providers:
+                    type: object
+                    properties:
+                      groq_api_key: { type: boolean }
+                      gemini_api_key: { type: boolean }
+                      openai_api_key: { type: boolean }
+                      ollama:
+                        type: string
+                        enum: [online, offline]
+webhooks:
+  jobFinished:
+    post:
+      summary: Dikirim ke `webhook_url` setelah job selesai
+      description: |
+        Dikirim sekali, timeout 10 detik, tanpa pengulangan. Kegagalan pengiriman
+        tidak mengubah status job; penerima sebaiknya tetap punya cadangan polling
+        ke `GET /api/v1/transcriptions/{job_id}`.
+
+        Bila server mengisi `WEBHOOK_SECRET`, header `X-Webhook-Signature` berisi
+        HMAC SHA-256 (hex huruf kecil) dari raw body JSON dengan secret tersebut.
+      parameters:
+        - name: X-Webhook-Signature
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/WebhookCompleted"
+                - $ref: "#/components/schemas/WebhookFailed"
+      responses:
+        "2XX":
+          description: Diterima. Status lain hanya dicatat sebagai warning di log worker.
+components:
+  schemas:
+    JobStatus:
+      type: string
+      enum: [pending, processing, completed, failed]
+    TranscriptionAccepted:
+      type: object
+      required: [job_id, status, message]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        message:
+          type: string
+    JobResult:
+      type: object
+      required: [job_id, status]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        transcript:
+          type: [string, "null"]
+          description: Gabungan teks transkrip semua potongan audio.
+        structured_minutes:
+          type: [string, "null"]
+          description: Notulen dalam format Markdown bebas dari LLM.
+    WebhookCompleted:
+      type: object
+      required: [job_id, status, transcript, structured_minutes]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: completed
+        transcript:
+          type: string
+        structured_minutes:
+          type: string
+    WebhookFailed:
+      type: object
+      required: [job_id, status, error]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: failed
+        error:
+          type: string
+          description: Pesan exception mentah dari worker (bisa panjang).
+  responses:
+    ValidationError:
+      description: Validasi FastAPI gagal (mis. `audio` tidak ada atau `webhook_url` bukan URL)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    loc:
+                      type: array
+                      items: {}
+                    msg:
+                      type: string
+                    type:
+                      type: string
