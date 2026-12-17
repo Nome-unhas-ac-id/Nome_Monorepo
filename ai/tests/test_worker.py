@@ -15,12 +15,14 @@ from app.worker import tasks
 class FakeSTT:
     calls = []
     prompts = []
+    keys = []
 
     def __init__(self, provider_id, fail=False, result=None):
         self.provider_id, self.fail, self.result = provider_id, fail, result
 
-    def __call__(self, model):
+    def __call__(self, model, api_key=None):
         FakeSTT.calls.append((self.provider_id, model))
+        FakeSTT.keys.append(api_key)
         outer = self
 
         class Instance:
@@ -42,7 +44,7 @@ CLEAN_REPLY = {
 
 @pytest.fixture
 def worker(monkeypatch):
-    FakeSTT.calls, FakeSTT.prompts = [], []
+    FakeSTT.calls, FakeSTT.prompts, FakeSTT.keys = [], [], []
     llm_calls = []
     webhooks = []
     monkeypatch.setattr(tasks.AudioProcessor, "process_audio", staticmethod(lambda src, out: ["chunk.mp3"]))
@@ -97,6 +99,33 @@ def test_job_memakai_pilihan_dan_mencatat_cadangan_yang_dipakai(worker, monkeypa
     assert job.structured_minutes == "notulen oleh ollama/qwen3:4b"
     assert webhooks[-1]["status"] == "completed"
     assert (webhooks[-1]["stt_provider"], webhooks[-1]["llm_model"]) == ("local", "qwen3:4b")
+
+
+def test_key_pengguna_dipakai_provider_dan_cadangan_yang_belum_diunduh_dilewati(worker, monkeypatch, local):
+    llm_calls, webhooks = worker
+    keys_seen = []
+    original = tasks.LLMFactory.complete
+
+    def complete(selection, messages, json_mode=False):
+        keys_seen.append(selection.api_key)
+        return original(selection, messages, json_mode)
+    monkeypatch.setattr(LLMFactory, "complete", staticmethod(complete))
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq", fail=True), "local": FakeSTT("local")})
+    local["stt"] = []  # Whisper lokal belum diunduh: cadangan dilewati
+    job_id = make_job(stt_provider="groq", llm_provider="openai")
+
+    tasks.process_audio_job(job_id, api_keys={"groq": "gsk_user_1", "openai": "sk-user-1"})
+
+    assert FakeSTT.calls == [("groq", "whisper-large-v3-turbo")] and FakeSTT.keys == ["gsk_user_1"]
+    assert load(job_id).status == JobStatus.failed
+    assert "no fallback" in webhooks[-1]["error"]
+
+    FakeSTT.calls.clear()
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq")})
+    job_id = make_job(stt_provider="groq", llm_provider="openai")
+    tasks.process_audio_job(job_id, api_keys={"groq": "gsk_user_1", "openai": "sk-user-1"})
+    assert load(job_id).status == JobStatus.completed
+    assert set(keys_seen) == {"sk-user-1"}
 
 
 def test_job_lama_tanpa_kolom_model_memakai_default_provider(worker, monkeypatch):

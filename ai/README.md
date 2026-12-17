@@ -191,11 +191,24 @@ cp .env.example .env
 
 Setiap provider punya **model default** sendiri. Pengguna boleh memilih provider dan/atau
 model lain per unggahan (field `stt_provider`, `stt_model`, `llm_provider`, `llm_model`;
-daftarnya di `GET /api/v1/providers`). Yang tidak dipilih memakai pengaturan di bawah.
+daftarnya di `GET /api/v1/providers` atau `POST /api/v1/providers/catalog`). Yang tidak
+dipilih memakai pengaturan di bawah.
+
+**Hanya provider yang siap yang bisa dipakai:** provider cloud siap bila punya API key
+(milik pengguna lewat field `api_keys`, atau dari `.env`) yang tidak ditolak provider;
+provider lokal siap bila modelnya sudah diunduh. Bila `PRIMARY_*` belum siap, dipakai
+provider pertama yang siap. Bila tidak ada sama sekali, unggahan ditolak `422` dengan
+pesan agar pengguna memasukkan minimal 1 API key atau mengunduh model lokal.
+
+**Daftar model mengikuti API key:** `POST /api/v1/providers/catalog` mengambil daftar model
+langsung dari API provider (OpenAI, Gemini, Anthropic, Groq, OpenRouter) dengan key yang
+dipakai, lalu menyimpannya di memori selama `MODEL_CATALOG_TTL` detik (bawaan 600). Default
+provider dipakai bila disediakan key tersebut; bila tidak, saran berikutnya atau model
+pertama. Bila provider tidak terjangkau, daftar saran bawaan yang ditampilkan.
 
 | Variabel | Nilai yang Valid | Default | Deskripsi |
 |---|---|---|---|
-| `PRIMARY_STT` | `groq` \| `openai` \| `local`, atau `provider/model` | `groq` | Provider STT bila pengguna tidak memilih |
+| `PRIMARY_STT` | `groq` \| `openai` \| `gemini` \| `openrouter` \| `local`, atau `provider/model` | `groq` | Provider STT bila pengguna tidak memilih |
 | `FALLBACK_STT` | sama, atau kosong/`none` | `local` | Cadangan bila STT pilihan gagal |
 | `PRIMARY_LLM` | `gemini` \| `openai` \| `groq` \| `anthropic` \| `openrouter` \| `ollama`, atau `provider/model` | `gemini` | Provider LLM bila pengguna tidak memilih |
 | `FALLBACK_LLM` | sama, atau kosong/`none` | `ollama` | Cadangan bila LLM pilihan gagal |
@@ -209,6 +222,8 @@ LiteLLM seperti `gemini/gemini-3.8-flash`, `ollama/qwen3:4b`, `gpt-4o-mini`, `cl
 |---|---|---|---|---|
 | STT | `groq` | `STT_GROQ_MODEL` | `whisper-large-v3-turbo` | `GROQ_API_KEY` |
 | STT | `openai` | `STT_OPENAI_MODEL` | `gpt-transcribe` | `OPENAI_API_KEY` |
+| STT | `gemini` (audio ke model multimodal) | `STT_GEMINI_MODEL` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
+| STT | `openrouter` (model yang menerima audio) | `STT_OPENROUTER_MODEL` | `google/gemini-3.8-flash` | `OPENROUTER_API_KEY` |
 | STT | `local` (faster-whisper) | `STT_LOCAL_MODEL` | `small` | — |
 | LLM | `gemini` | `LLM_GEMINI_MODEL` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
 | LLM | `openai` | `LLM_OPENAI_MODEL` | `gpt-5.4-mini` | `OPENAI_API_KEY` |
@@ -217,22 +232,38 @@ LiteLLM seperti `gemini/gemini-3.8-flash`, `ollama/qwen3:4b`, `gpt-4o-mini`, `cl
 | LLM | `openrouter` | `LLM_OPENROUTER_MODEL` | `openai/gpt-oss-120b` | `OPENROUTER_API_KEY` |
 | LLM | `ollama` (lokal) | `LLM_OLLAMA_MODEL` | `qwen3:4b` | — |
 
-Model faster-whisper (`local`) hanya bisa dipilih dari daftar ukuran resmi (`tiny` sampai
-`large-v3`, `large-v3-turbo`, `distil-*`) agar klien tidak bisa memicu unduhan model sembarang.
-Model Ollama harus sudah di-*pull* di server Ollama.
+STT `gemini` dan `openrouter` mengirim potongan audio (mp3, 10 menit) ke model multimodal
+dengan perintah transkripsi; keduanya tidak memberi skor keyakinan per kata.
+
+**Model lokal** hanya bisa dipilih bila sudah terpasang. Pengguna dapat mengunduhnya dari
+halaman Pengaturan (`POST /api/v1/local-models`), terbatas pada daftar berikut:
+
+| Variabel | Default | Deskripsi |
+|---|---|---|
+| `LOCAL_STT_DOWNLOADS` | `tiny,base,small,medium,large-v3-turbo,large-v3` | Model faster-whisper yang boleh diunduh |
+| `OLLAMA_DOWNLOADS` | `qwen3:1.7b,qwen3:4b,qwen3:8b,gemma3:4b,llama3.2:3b` | Model Ollama yang boleh di-*pull* |
+
+Model default (`STT_LOCAL_MODEL`, `LLM_OLLAMA_MODEL`) selalu termasuk. Model Whisper
+disimpan di cache Hugging Face; di Docker Compose cache ini adalah volume `whisper_models`
+yang dibagi antara `ai-api` (yang mengunduh) dan `ai-worker` (yang memakai). Status unduhan
+yang sedang berjalan disimpan di memori proses API.
 
 #### 🔑 API Keys (Cloud Providers)
 
-Isi hanya provider yang dipakai. Key kosong berarti provider ditandai belum siap dan
-ditolak (HTTP 422) bila dipilih pengguna.
+Pengguna menyimpan API key sendiri di halaman Pengaturan aplikasi; backend meneruskannya
+per permintaan (field `api_keys`) dan key itu didahulukan dari key `.env`. Key pengguna
+hanya dibawa pesan Celery untuk job tersebut dan tidak disimpan di database layanan AI.
+Key di `.env` di bawah bersifat opsional dan berlaku untuk semua pengguna. Key kosong
+atau yang ditolak provider membuat provider ditandai belum siap dan ditolak (HTTP 422)
+bila dipilih. Jangan biarkan nilai contoh seperti `sk-...`.
 
 | Variabel | Deskripsi | Kapan Dibutuhkan |
 |---|---|---|
 | `GROQ_API_KEY` | Kunci API dari [console.groq.com](https://console.groq.com) | STT atau LLM `groq` |
-| `GEMINI_API_KEY` | Kunci API dari [aistudio.google.com](https://aistudio.google.com) | LLM `gemini` |
+| `GEMINI_API_KEY` | Kunci API dari [aistudio.google.com](https://aistudio.google.com) | STT atau LLM `gemini` |
 | `OPENAI_API_KEY` | Kunci API dari [platform.openai.com](https://platform.openai.com) | STT atau LLM `openai` |
 | `CLAUDE_API_KEY` | Kunci API dari [console.anthropic.com](https://console.anthropic.com) | LLM `anthropic` |
-| `OPENROUTER_API_KEY` | Kunci API dari [openrouter.ai](https://openrouter.ai) | LLM `openrouter` |
+| `OPENROUTER_API_KEY` | Kunci API dari [openrouter.ai](https://openrouter.ai) | STT atau LLM `openrouter` |
 
 #### 🏠 Konfigurasi Model Lokal
 
@@ -408,11 +439,12 @@ Mengunggah file audio rapat dan mendaftarkan job transkripsi. Endpoint ini bersi
 | Field | Tipe | Wajib | Deskripsi |
 |---|:---:|:---:|---|
 | `audio` | `file` | ✅ | File audio rapat. Format yang didukung: `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, dll. |
-| `stt_provider` | `string` | ❌ | Provider STT untuk job ini: `groq` \| `openai` \| `local`. Kosong = `PRIMARY_STT`. |
+| `stt_provider` | `string` | ❌ | Provider STT untuk job ini: `groq` \| `openai` \| `gemini` \| `openrouter` \| `local`. Kosong = `PRIMARY_STT` bila siap, selain itu provider pertama yang siap. |
 | `stt_model` | `string` | ❌ | Model STT. Kosong = model default provider (lihat tabel *Model default per provider*). |
 | `llm_provider` | `string` | ❌ | Provider LLM: `gemini` \| `openai` \| `groq` \| `anthropic` \| `openrouter` \| `ollama`. Kosong = `PRIMARY_LLM`. |
 | `llm_model` | `string` | ❌ | Model LLM tanpa awalan provider (mis. `qwen3:8b`). Kosong = model default provider. |
 | `webhook_url` | `string (URL)` | ❌ | URL yang akan dipanggil via HTTP POST saat job selesai (berhasil maupun gagal). |
+| `api_keys` | `string (JSON)` | ❌ | API key pengguna, mis. `{"gemini": "...", "openai": "..."}` (`gemini`, `openai`, `anthropic`, `groq`, `openrouter`). Didahulukan dari key `.env`; tidak disimpan. |
 
 **Contoh Request (cURL)**
 
@@ -443,9 +475,19 @@ curl -X POST http://localhost:8000/api/v1/transcriptions \
 }
 ```
 
-Pilihan yang tidak dikenal, nama model yang tidak valid, atau provider cloud tanpa API key
-dibalas `422` dengan `{"detail": "<pesan>"}` dan job tidak dibuat. Daftar pilihan beserta
-model default: `GET /api/v1/providers`.
+Pilihan yang tidak dikenal, nama model yang tidak valid, provider cloud tanpa API key (atau
+dengan key yang ditolak provider), model lokal yang belum diunduh, atau belum adanya satu pun
+provider yang siap dibalas `422` dengan `{"detail": "<pesan>"}` dan job tidak dibuat. Daftar
+pilihan beserta model default: `GET /api/v1/providers` atau `POST /api/v1/providers/catalog`.
+
+Endpoint pendukung:
+
+| Endpoint | Fungsi |
+|---|---|
+| `POST /api/v1/providers/catalog` | Seperti `GET /api/v1/providers`, dengan `{"api_keys": {...}}` milik pengguna. Berisi `ready` dan `message` per jenis bila belum ada model yang bisa dipakai. |
+| `POST /api/v1/providers/verify-key` | `{"provider", "api_key"}` → `valid`: `true` / `false` (ditolak) / `null` (provider tidak terjangkau). |
+| `GET /api/v1/local-models` | Model Whisper dan Ollama yang terpasang / bisa diunduh, dengan status dan progres unduhan. |
+| `POST /api/v1/local-models` | `{"kind": "stt"\|"llm", "model"}` → mulai unduh di latar belakang (202). |
 
 > [!IMPORTANT]
 > Simpan nilai `job_id` dari respons ini untuk mengambil hasil di langkah berikutnya.

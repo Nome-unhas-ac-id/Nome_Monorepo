@@ -2,7 +2,9 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AiKeyController;
 use App\Http\Controllers\AiProviderController;
+use App\Http\Controllers\LocalModelController;
 use App\Http\Controllers\AudioProcessingController;
 use App\Http\Controllers\MemoController;
 use App\Http\Controllers\WebhookController;
@@ -24,6 +26,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/memos/{id}/upload-audio', [AudioProcessingController::class, 'upload']);
     Route::get('/memos/{id}/status', [AudioProcessingController::class, 'status']);
     Route::get('/ai/providers', [AiProviderController::class, 'index']);
+    Route::get('/ai/keys', [AiKeyController::class, 'index']);
+    Route::put('/ai/keys/{provider}', [AiKeyController::class, 'update'])->middleware('throttle:20,1');
+    Route::delete('/ai/keys/{provider}', [AiKeyController::class, 'destroy']);
+    Route::get('/ai/local-models', [LocalModelController::class, 'index']);
+    Route::post('/ai/local-models', [LocalModelController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/memos/{id}/preview', [ExportController::class, 'preview']);
     Route::get('/memos/{id}/export/pdf', [ExportController::class, 'exportPdf']);
     Route::get('/memos/{id}/export/docx', [ExportController::class, 'exportDocx']);

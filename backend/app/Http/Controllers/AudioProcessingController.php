@@ -62,7 +62,8 @@ class AudioProcessingController extends Controller
 
             $memo->update(['status' => MemoStatus::Pending, 'error_message' => null]);
 
-            $submission = $nome->submitAudio(Storage::disk('local')->path($path), $origName, $aiChoice);
+            // API key pengguna ikut dikirim agar layanan AI memakai kuota pengguna sendiri.
+            $submission = $nome->submitAudio(Storage::disk('local')->path($path), $origName, $aiChoice, $request->user()->aiKeyMap());
             $jobId      = $submission['job_id'];
             // Layanan AI mengembalikan provider/model final (default bila pengguna tidak memilih).
             $resolved   = AudioJob::aiChoiceFrom($submission) + $aiChoice;

@@ -6,26 +6,25 @@ use App\Exceptions\NomeServiceException;
 use App\Http\Controllers\Concerns\ApiHelpers;
 use App\Services\NomeAiService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\Request;
 
 class AiProviderController extends Controller
 {
     use ApiHelpers;
 
-    /** Daftar provider jarang berubah; cukup ditanyakan ke layanan AI sekali per menit. */
-    private const CACHE_KEY = 'nome.ai_providers';
-
-    private const CACHE_SECONDS = 60;
-
     /**
-     * Provider STT/LLM yang bisa dipilih saat unggah audio, beserta model default.
+     * Provider STT/LLM yang bisa dipilih pengguna saat unggah audio: hanya yang
+     * punya API key (milik pengguna atau server) atau model lokal terpasang,
+     * dengan daftar model yang disediakan key tersebut. Layanan AI menyimpan
+     * daftar model per key di memori, jadi di sini tidak di-cache: status key
+     * dan model lokal yang baru diunduh langsung terlihat.
      */
-    public function index(NomeAiService $nome): JsonResponse
+    public function index(Request $request, NomeAiService $nome): JsonResponse
     {
         try {
-            $providers = Cache::remember(self::CACHE_KEY, self::CACHE_SECONDS, fn () => $nome->getProviders());
+            $providers = $nome->getProviders($request->user()->aiKeyMap());
         } catch (NomeServiceException $e) {
-            return $this->error('Daftar model AI belum tersedia. Audio tetap diproses dengan pengaturan default server.', 503);
+            return $this->error('Daftar model AI belum tersedia: layanan AI tidak terjangkau.', 503);
         }
 
         return $this->success($providers, 'Daftar provider AI.');

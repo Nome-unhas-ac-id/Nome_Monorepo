@@ -188,10 +188,11 @@ class AiChoiceTest extends TestCase
         $this->assertSame(['ollama', 'qwen3:4b'], [$fresh->llm_provider, $fresh->llm_model]);
     }
 
-    public function test_daftar_provider_disaring_dan_di_cache(): void
+    public function test_daftar_provider_disaring_dan_memakai_key_pengguna(): void
     {
         Http::fake([
-            'nome.test/api/v1/providers' => Http::response([
+            'nome.test/api/v1/providers/catalog' => Http::response([
+                'keys' => [['id' => 'groq', 'label' => 'Groq', 'source' => 'user', 'valid' => true, 'error' => null, 'stt_models' => 2]],
                 'stt' => [
                     'default' => ['provider' => 'groq', 'model' => 'whisper-large-v3-turbo'],
                     'fallback' => ['provider' => 'local', 'model' => 'small'],
@@ -211,19 +212,71 @@ class AiChoiceTest extends TestCase
                 ],
             ]),
         ]);
-        Sanctum::actingAs($this->makeUser());
+        $user = $this->makeUser();
+        $user->aiKeys()->create(['provider' => 'groq', 'api_key' => 'gsk_user_secret_1', 'hint' => 'et_1']);
+        Sanctum::actingAs($user);
 
         $this->getJson('/api/ai/providers')
             ->assertOk()
             ->assertJsonPath('data.stt.default', ['provider' => 'groq', 'model' => 'whisper-large-v3-turbo'])
+            ->assertJsonPath('data.stt.ready', true)
             ->assertJsonPath('data.stt.providers.0.models', ['whisper-large-v3-turbo', 'whisper-large-v3'])
+            ->assertJsonPath('data.stt.providers.0.models_source', 'suggested')
             ->assertJsonMissingPath('data.stt.providers.0.secret')
             ->assertJsonPath('data.llm.fallback', null)
             ->assertJsonPath('data.llm.providers.0.local', true)
-            ->assertJsonPath('data.llm.providers.0.available', false);
+            ->assertJsonPath('data.llm.providers.0.available', false)
+            ->assertJsonPath('data.keys.0.source', 'user')
+            ->assertJsonMissingPath('data.keys.0.stt_models');
 
+        // Key pengguna dikirim ke layanan AI, tidak di-cache agar perubahan key langsung terlihat.
+        Http::assertSent(fn (ClientRequest $r) => $r->url() === 'https://nome.test/api/v1/providers/catalog'
+            && json_decode($r->body(), true) === ['api_keys' => ['groq' => 'gsk_user_secret_1']]);
         $this->getJson('/api/ai/providers')->assertOk();
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
+    }
+
+    public function test_daftar_provider_dari_ai_lama_tanpa_katalog(): void
+    {
+        Http::fake([
+            'nome.test/api/v1/providers/catalog' => Http::response(['detail' => 'Not Found'], 404),
+            'nome.test/api/v1/providers' => Http::response([
+                'stt' => ['default' => ['provider' => 'groq', 'model' => 'x'], 'fallback' => null, 'providers' => []],
+                'llm' => ['default' => null, 'fallback' => null, 'providers' => []],
+            ]),
+        ]);
+        Sanctum::actingAs($this->makeUser());
+
+        $this->getJson('/api/ai/providers')
+            ->assertOk()
+            ->assertJsonPath('data.stt.ready', true)
+            ->assertJsonPath('data.llm.ready', false)
+            ->assertJsonPath('data.keys', []);
+    }
+
+    public function test_key_pengguna_diteruskan_saat_unggah(): void
+    {
+        $this->fakeNomeAccepts();
+        $memo = $this->loggedInMemo();
+        $memo->user->aiKeys()->create(['provider' => 'gemini', 'api_key' => 'AIza-user-secret', 'hint' => 'cret']);
+
+        $this->upload($memo->id)->assertStatus(202);
+
+        Http::assertSent(function (ClientRequest $r): bool {
+            $fields = collect($r->data())->pluck('contents', 'name');
+
+            return json_decode($fields['api_keys'], true) === ['gemini' => 'AIza-user-secret'];
+        });
+    }
+
+    public function test_tanpa_key_pengguna_field_api_keys_tidak_dikirim(): void
+    {
+        $this->fakeNomeAccepts();
+        $memo = $this->loggedInMemo();
+
+        $this->upload($memo->id)->assertStatus(202);
+
+        Http::assertSent(fn (ClientRequest $r) => ! collect($r->data())->pluck('contents', 'name')->has('api_keys'));
     }
 
     public function test_daftar_provider_503_bila_ai_tidak_terjangkau(): void

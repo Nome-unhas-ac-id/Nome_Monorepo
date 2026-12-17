@@ -1,3 +1,4 @@
+import base64
 import os
 import math
 import re
@@ -118,8 +119,9 @@ def is_prompt_echo(text: str, prompt: str) -> bool:
 
 
 class BaseSTT(ABC):
-    def __init__(self, model: str):
+    def __init__(self, model: str, api_key: Optional[str] = None):
         self.model = model
+        self.api_key = api_key
 
     def transcribe(self, chunk_paths: List[str], prompt: str = "", language: str = "") -> TranscriptResult:
         logger.info(f"Using {type(self).__name__} ({self.model}) for {len(chunk_paths)} chunks"
@@ -148,10 +150,10 @@ def _whisper_api_kwargs(model: str, prompt: str, language: str) -> dict:
 
 
 class GroqSTT(BaseSTT):
-    def __init__(self, model: str):
-        super().__init__(model)
+    def __init__(self, model: str, api_key: Optional[str] = None):
+        super().__init__(model, api_key or settings.GROQ_API_KEY)
         from groq import Groq
-        self.client = Groq(api_key=settings.GROQ_API_KEY)
+        self.client = Groq(api_key=self.api_key)
 
     def transcribe_chunk(self, path: str, prompt: str, language: str) -> TranscriptResult:
         with open(path, "rb") as file:
@@ -181,7 +183,7 @@ def _load_local_whisper(model: str):
 
 
 class LocalWhisperSTT(BaseSTT):
-    def __init__(self, model: str):
+    def __init__(self, model: str, api_key: Optional[str] = None):
         super().__init__(model)
         self.whisper = _load_local_whisper(model)
 
@@ -204,10 +206,10 @@ class LocalWhisperSTT(BaseSTT):
 
 
 class OpenAISTT(BaseSTT):
-    def __init__(self, model: str):
-        super().__init__(model)
+    def __init__(self, model: str, api_key: Optional[str] = None):
+        super().__init__(model, api_key or settings.OPENAI_API_KEY)
         from openai import OpenAI
-        self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
+        self.client = OpenAI(api_key=self.api_key)
 
     def _create(self, path: str, **kwargs):
         with open(path, "rb") as file:
@@ -238,11 +240,104 @@ class OpenAISTT(BaseSTT):
         return TranscriptResult.plain(_get(transcription, "text", "") or "")
 
 
+def transcription_instruction(prompt: str, language: str) -> str:
+    """Perintah transkripsi untuk model multimodal (Gemini, OpenRouter) yang tidak punya API Whisper."""
+    target = "bahasa Indonesia (termasuk dialek Makassar/Sulawesi Selatan)" if language == "id" else (
+        f'bahasa berkode "{language}"' if language else "bahasa aslinya")
+    lines = [
+        f"Transkripsikan audio rapat ini kata demi kata dalam {target}.",
+        "Tulis hanya transkripnya: tanpa judul, komentar, ringkasan, terjemahan, atau penanda waktu.",
+        "Bagian yang tidak terdengar jelas ditulis [tidak jelas]; jangan menebak.",
+        "Bila audio hening atau tidak berisi ucapan, balas dengan teks kosong.",
+    ]
+    if prompt:
+        lines.append(f"Ejaan nama dan istilah yang mungkin muncul (jangan ditulis bila tidak diucapkan): {prompt}")
+    return "\n".join(lines)
+
+
+def _audio_base64(path: str) -> str:
+    with open(path, "rb") as file:
+        return base64.b64encode(file.read()).decode("ascii")
+
+
+def _raise_for_status(response: "requests.Response", provider: str, api_key: Optional[str]) -> None:
+    if response.ok:
+        return
+    try:
+        error = response.json().get("error")
+        message = error.get("message") if isinstance(error, dict) else error
+    except (ValueError, AttributeError):
+        message = None
+    message = str(message or response.text[:200] or f"HTTP {response.status_code}")
+    if api_key:
+        message = message.replace(api_key, "***")
+    raise RuntimeError(f"{provider} STT HTTP {response.status_code}: {message[:300]}")
+
+
+# Potongan audio 10 menit bisa butuh beberapa menit diproses model multimodal.
+_MULTIMODAL_TIMEOUT = (15, 600)
+
+
+class GeminiSTT(BaseSTT):
+    """Transkripsi lewat Gemini generateContent dengan audio inline (potongan audio < 20 MB)."""
+
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+    def __init__(self, model: str, api_key: Optional[str] = None):
+        super().__init__(model, api_key or settings.GEMINI_API_KEY)
+
+    def transcribe_chunk(self, path: str, prompt: str, language: str) -> TranscriptResult:
+        import requests
+        body = {
+            "contents": [{"role": "user", "parts": [
+                {"text": transcription_instruction(prompt, language)},
+                {"inline_data": {"mime_type": "audio/mp3", "data": _audio_base64(path)}},
+            ]}],
+            "generationConfig": {"temperature": 0},
+        }
+        response = requests.post(self.URL.format(model=self.model), json=body,
+                                 headers={"x-goog-api-key": self.api_key or ""}, timeout=_MULTIMODAL_TIMEOUT)
+        _raise_for_status(response, "Gemini", self.api_key)
+        candidates = response.json().get("candidates") or []
+        parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+        return TranscriptResult.plain("".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip())
+
+
+class OpenRouterSTT(BaseSTT):
+    """Transkripsi lewat model OpenRouter yang menerima audio (input_audio)."""
+
+    URL = "https://openrouter.ai/api/v1/chat/completions"
+
+    def __init__(self, model: str, api_key: Optional[str] = None):
+        super().__init__(model, api_key or settings.OPENROUTER_API_KEY)
+
+    def transcribe_chunk(self, path: str, prompt: str, language: str) -> TranscriptResult:
+        import requests
+        body = {
+            "model": self.model,
+            "temperature": 0,
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": transcription_instruction(prompt, language)},
+                {"type": "input_audio", "input_audio": {"data": _audio_base64(path), "format": "mp3"}},
+            ]}],
+        }
+        response = requests.post(self.URL, json=body, headers={"Authorization": f"Bearer {self.api_key or ''}"},
+                                 timeout=_MULTIMODAL_TIMEOUT)
+        _raise_for_status(response, "OpenRouter", self.api_key)
+        choices = response.json().get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else ""
+        if isinstance(content, list):  # beberapa model membalas daftar bagian
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return TranscriptResult.plain((content or "").strip())
+
+
 class STTFactory:
     _providers = {
         "groq": GroqSTT,
         "local": LocalWhisperSTT,
         "openai": OpenAISTT,
+        "gemini": GeminiSTT,
+        "openrouter": OpenRouterSTT,
     }
 
     @classmethod
@@ -250,6 +345,9 @@ class STTFactory:
         provider_class = cls._providers.get(selection.provider.id)
         if not provider_class:
             raise ValueError(f"Unknown STT provider: {selection.provider.id}")
+        # Key pengguna (bila ada) didahulukan; setiap kelas memakai key server bila kosong.
+        if selection.api_key:
+            return provider_class(selection.model, api_key=selection.api_key)
         return provider_class(selection.model)
 
     @classmethod

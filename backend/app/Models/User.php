@@ -46,6 +46,27 @@ class User extends Authenticatable
         return $this->hasMany(Memo::class);
     }
 
+    /**
+     * @return HasMany<UserAiKey>
+     */
+    public function aiKeys(): HasMany
+    {
+        return $this->hasMany(UserAiKey::class);
+    }
+
+    /**
+     * API key AI pengguna untuk diteruskan ke layanan AI: [provider => key].
+     *
+     * @return array<string, string>
+     */
+    public function aiKeyMap(): array
+    {
+        return $this->aiKeys()->get()
+            ->filter(fn (UserAiKey $key) => isset(UserAiKey::PROVIDERS[$key->provider]))
+            ->mapWithKeys(fn (UserAiKey $key) => [$key->provider => $key->api_key])
+            ->all();
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;

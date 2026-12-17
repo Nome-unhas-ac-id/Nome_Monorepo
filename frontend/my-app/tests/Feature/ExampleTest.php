@@ -51,9 +51,24 @@ class ExampleTest extends TestCase
                 ->assertSee('Pengaturan AI (opsional)')
                 ->assertSee('Transkripsi (STT)')
                 ->assertSee('Pembuat notulen (LLM)')
-                ->assertSee('x-model="choice.stt_provider"', false)
-                ->assertSee('x-model.trim="choice.llm_model"', false);
+                ->assertSee('x-data="nomeModelPicker(\'stt\')"', false)
+                ->assertSee('x-data="nomeModelPicker(\'llm\')"', false)
+                ->assertSee('Cari model atau provider...')
+                ->assertSee('data-testid="ai-setup-notice"', false)
+                ->assertSee(route('settings').'#ai', false);
         }
+    }
+
+    public function test_settings_page_lets_users_add_api_keys_and_download_local_models(): void
+    {
+        $this->get('/settings')
+            ->assertOk()
+            ->assertSee('x-data="nomeAiSettings"', false)
+            ->assertSee('id="ai"', false)
+            ->assertSee('data-testid="ai-setup-notice"', false)
+            ->assertSee('data-testid="local-models-stt"', false)
+            ->assertSee('data-testid="local-models-llm"', false)
+            ->assertSee('type="password"', false);
     }
 
     public function test_ai_picker_script_is_served_with_the_ui(): void

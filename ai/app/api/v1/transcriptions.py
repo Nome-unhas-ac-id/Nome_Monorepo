@@ -11,7 +11,7 @@ from app.database.session import get_db
 from app.models.job_record import JobRecord, JobStatus
 from app.schemas.transcription import TranscriptionResponse, JobResultResponse, load_entities
 from app.services.lexicon import GlossaryError, parse_glossary
-from app.services.providers import ProviderSelectionError, resolve
+from app.services.providers import Availability, ProviderSelectionError, clean_keys, resolve
 from app.worker.tasks import process_audio_job
 
 router = APIRouter()
@@ -26,6 +26,7 @@ async def create_transcription_job(
     llm_provider: Optional[str] = Form(None),
     llm_model: Optional[str] = Form(None),
     glossary: Optional[str] = Form(None),
+    api_keys: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -33,21 +34,28 @@ async def create_transcription_job(
 
     - **audio**: File audio (mp3, wav, m4a, ogg, dll.).
     - **webhook_url** *(opsional)*: URL yang akan di-POST saat job selesai.
-    - **stt_provider** *(opsional)*: `groq` | `openai` | `local`. Default `PRIMARY_STT`.
+    - **stt_provider** *(opsional)*: `groq` | `openai` | `gemini` | `openrouter` | `local`.
     - **stt_model** *(opsional)*: model STT; default model provider tersebut.
     - **llm_provider** *(opsional)*: `gemini` | `openai` | `groq` | `anthropic` | `openrouter` | `ollama`.
-      Default `PRIMARY_LLM`.
     - **llm_model** *(opsional)*: model LLM tanpa awalan provider; default model provider tersebut.
     - **glossary** *(opsional)*: nama/istilah dengan ejaan resmi, dipisah baris baru, koma,
       atau titik koma (maks 50 istilah, 1000 karakter). Tanpa glosarium, kamus bawaan
       dialek Makassar/Sulsel tetap dipakai.
+    - **api_keys** *(opsional)*: objek JSON API key pengguna, mis. `{"gemini": "..."}`
+      (gemini, openai, anthropic, groq, openrouter). Didahulukan dari key server dan
+      hanya dibawa ke worker untuk job ini; tidak disimpan di database.
 
+    Tanpa provider dipakai PRIMARY_STT/PRIMARY_LLM bila siap, selain itu provider
+    pertama yang siap. Provider tanpa API key dan model lokal yang belum diunduh
+    ditolak 422, begitu pula bila belum ada satu pun provider yang siap.
     Nama lama tetap diterima (`groq-whisper`, `gemini/gemini-3.8-flash`, ...).
-    Daftar provider dan model default: `GET /api/v1/providers`.
+    Daftar provider dan model: `GET /api/v1/providers` atau `POST /api/v1/providers/catalog`.
     """
     try:
-        stt = resolve("stt", stt_provider, stt_model, require_configured=True)
-        llm = resolve("llm", llm_provider, llm_model, require_configured=True)
+        keys = clean_keys(api_keys)
+        availability = Availability(keys)
+        stt = resolve("stt", stt_provider, stt_model, require_configured=True, availability=availability)
+        llm = resolve("llm", llm_provider, llm_model, require_configured=True, availability=availability)
         glossary_terms = parse_glossary(glossary)
     except (ProviderSelectionError, GlossaryError) as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -78,7 +86,8 @@ async def create_transcription_job(
     db.refresh(job_record)
 
     # Trigger task asinkron Celery
-    process_audio_job.delay(job_id)
+    # Key pengguna hanya dibawa pesan Celery untuk job ini, tidak disimpan di database.
+    process_audio_job.delay(job_id, api_keys=keys or None)
 
     return TranscriptionResponse(
         job_id=job_id,
