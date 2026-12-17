@@ -42,12 +42,14 @@ jobs:
       - name: Periksa sintaks Python
         run: python -m compileall -q app
       - name: Pasang dependensi
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: Aplikasi bisa diimpor
         run: python -c "import app.main"
         env:
           DATABASE_URL: sqlite:///./ci.db
           CELERY_BROKER_URL: memory://
+      - name: Tes
+        run: python -m pytest -q
 
   backend:
     needs: changes
@@ -79,4 +81,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: node --test tests/js/
       - run: npm run build
