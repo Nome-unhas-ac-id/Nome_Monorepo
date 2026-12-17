@@ -111,6 +111,7 @@ Setelah mengubah `.env`, jalankan `php artisan config:clear`.
 | `NOME_WEBHOOK_TOKEN` | (string acak panjang) | Token rahasia pada alamat webhook. Dipakai bila Nome belum mengirim signature |
 | `NOME_WEBHOOK_SECRET` | (string acak panjang) | Secret HMAC bersama. Aktif bila Nome mengirim header `X-Webhook-Signature` |
 | `NOME_TIMEOUT` | `300` | Batas waktu (detik) koneksi ke Nome |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8080` | Origin frontend atau website instansi yang boleh memanggil `/api/*` dari browser, dipisah koma. Kosong = hanya same-origin |
 | `REGISTRATION_ENABLED` | `true` | `false` menutup pendaftaran akun (dijawab 403) |
 | `REGISTRATION_CODE` | (kosong atau string acak) | Bila diisi, pendaftar wajib memasukkan kode ini |
 | `SEED_PASSWORD` | (password kuat) | Password akun hasil seeder. Wajib diisi di luar `local` dan `testing` |
