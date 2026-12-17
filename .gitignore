@@ -1,0 +1,7 @@
+# Tiap layanan punya .gitignore sendiri di foldernya (ai/, backend/, frontend/).
+# File ini hanya untuk root monorepo.
+.env
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

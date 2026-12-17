@@ -1,0 +1,185 @@
+# =============================================================================
+# Nome — docker-compose gabungan untuk pengembangan lokal
+#
+#   docker compose up -d --build                 # AI + backend + frontend
+#   docker compose --profile local up -d          # + Ollama (LLM lokal)
+#
+# Port bawaan (ubah lewat .env di root, lihat .env.example):
+#   AI        http://localhost:8001   (Swagger: /docs)
+#   Backend   http://localhost:8000
+#   Frontend  http://localhost:8080
+#
+# Layanan AI tetap bisa dijalankan sendiri dari folder ai/ dengan
+# ai/docker-compose.yml, untuk instansi yang hanya butuh layanan AI.
+# =============================================================================
+
+x-php-app: &php-app
+  build:
+    context: ./docker/php
+  restart: unless-stopped
+  networks: [nome]
+
+x-node-build: &node-build
+  image: node:22-alpine
+  command: sh -c "npm ci --no-audit --no-fund && npm run build"
+  networks: [nome]
+
+services:
+  # ---------------------------------------------------------------- AI -------
+  ai-api:
+    build:
+      context: ./ai
+      dockerfile: docker/python/Dockerfile
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./ai:/app
+      - ai_audio:/app/audio_data
+    env_file: [./ai/.env]
+    depends_on: [ai-db, ai-redis]
+    networks:
+      nome:
+        aliases: [app]          # ai/docker/nginx/default.conf memanggil http://app:8000
+
+  ai-worker:
+    build:
+      context: ./ai
+      dockerfile: docker/python/Dockerfile
+    restart: unless-stopped
+    command: celery -A app.worker.tasks.celery_app worker --loglevel=info
+    volumes:
+      - ./ai:/app
+      - ai_audio:/app/audio_data
+    env_file: [./ai/.env]
+    depends_on: [ai-db, ai-redis]
+    networks: [nome]
+
+  ai-nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "${AI_PORT:-8001}:80"
+    volumes:
+      - ./ai/docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [ai-api]
+    networks: [nome]
+
+  ai-db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${AI_DB_DATABASE:-srs_db}
+      MYSQL_USER: ${AI_DB_USERNAME:-srs_user}
+      MYSQL_PASSWORD: ${AI_DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${AI_DB_PASSWORD:-secret}
+    volumes:
+      - ai_db:/var/lib/mysql
+    networks:
+      nome:
+        aliases: [db]           # DATABASE_URL di ai/.env memakai host "db"
+
+  ai-redis:
+    image: redis:alpine
+    restart: unless-stopped
+    networks:
+      nome:
+        aliases: [redis]        # CELERY_BROKER_URL di ai/.env memakai host "redis"
+
+  ollama:
+    image: ollama/ollama
+    profiles: [local]
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks: [nome]
+
+  # ----------------------------------------------------------- Backend -------
+  backend-assets:
+    <<: *node-build
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+
+  backend:
+    <<: *php-app
+    working_dir: /var/www
+    environment:
+      NOME_SETUP: "1"                         # composer install, .env, key, migrate
+      APP_URL: http://localhost:${BACKEND_PORT:-8000}
+      NOME_API_URL: http://ai-nginx           # AI dipanggil lewat jaringan Docker
+      NOME_WEBHOOK_BASE_URL: http://backend:8000
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/var/www
+    depends_on:
+      backend-assets:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  backend-queue:
+    <<: *php-app
+    working_dir: /var/www
+    environment:
+      NOME_API_URL: http://ai-nginx
+      NOME_WEBHOOK_BASE_URL: http://backend:8000
+    command: php artisan queue:work --tries=3
+    volumes:
+      - ./backend:/var/www
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend-scheduler:
+    <<: *php-app
+    working_dir: /var/www
+    environment:
+      NOME_API_URL: http://ai-nginx
+      NOME_WEBHOOK_BASE_URL: http://backend:8000
+    command: php artisan schedule:work
+    volumes:
+      - ./backend:/var/www
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # ---------------------------------------------------------- Frontend -------
+  # Setelah frontend menjadi UI murni (P1), ia memanggil API backend.
+  # Sesuaikan nama variabel URL backend di bawah dengan yang dipakai frontend.
+  frontend-assets:
+    <<: *node-build
+    working_dir: /app
+    volumes:
+      - ./frontend/my-app:/app
+
+  frontend:
+    <<: *php-app
+    working_dir: /var/www
+    environment:
+      NOME_SETUP: "1"
+      APP_URL: http://localhost:${FRONTEND_PORT:-8080}
+      NOME_BACKEND_URL: http://localhost:${BACKEND_PORT:-8000}
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    ports:
+      - "${FRONTEND_PORT:-8080}:8000"
+    volumes:
+      - ./frontend/my-app:/var/www
+    depends_on:
+      frontend-assets:
+        condition: service_completed_successfully
+
+volumes:
+  ai_audio:
+  ai_db:
+  ollama_data:
+
+networks:
+  nome:
