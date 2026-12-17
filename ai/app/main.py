@@ -1,10 +1,10 @@
 from fastapi import FastAPI
-from app.api.v1 import transcriptions, health
+from app.api.v1 import transcriptions, health, providers
 from app.database.session import engine
-from app.models.job_record import Base
+from app.database.schema import ensure_schema
 
-# Buat tabel database secara otomatis saat aplikasi menyala
-Base.metadata.create_all(bind=engine)
+# Buat tabel (dan kolom baru pada tabel lama) secara otomatis saat aplikasi menyala
+ensure_schema(engine)
 
 app = FastAPI(title="API Notulen Rapat")
 
@@ -13,6 +13,11 @@ app.include_router(
     transcriptions.router,
     prefix="/api/v1/transcriptions",
     tags=["transcriptions"],
+)
+app.include_router(
+    providers.router,
+    prefix="/api/v1/providers",
+    tags=["providers"],
 )
 app.include_router(
     health.router,

@@ -136,9 +136,9 @@ sequenceDiagram
 - **🏭 Pola Factory Multi-Provider (STT & LLM)** — Strategi *Primary + Fallback* otomatis. Jika provider utama gagal (misal: API Key habis kuota, *timeout*), sistem secara transparan beralih ke provider cadangan tanpa intervensi manual.
 
 - **🎤 Dukungan STT Multi-Provider**
-  - `groq-whisper` — Groq API (Whisper Large v3, sangat cepat)
-  - `openai-whisper` — OpenAI API (Whisper-1)
-  - `local-whisper` — faster-whisper pada CPU lokal (tanpa biaya API)
+  - `groq` — Groq API (default `whisper-large-v3-turbo`, sangat cepat)
+  - `openai` — OpenAI API (default `gpt-transcribe`)
+  - `local` — faster-whisper pada CPU lokal (default `small`, tanpa biaya API)
 
 - **🧠 Dukungan LLM Universal via LiteLLM** — Satu antarmuka untuk semua provider: Google Gemini, Groq (Llama), OpenAI (GPT), Anthropic (Claude), OpenRouter, dan Ollama (model lokal).
 
@@ -175,44 +175,61 @@ cp .env.example .env
 | `DATABASE_URL` | `mysql+pymysql://srs_user:secret@db:3306/srs_db` | ✅ | Connection string SQLAlchemy (host `db` = nama service Docker) |
 | `CELERY_BROKER_URL` | `redis://redis:6379/0` | ✅ | URL broker Redis untuk Celery (host `redis` = nama service Docker) |
 
-#### 🔄 Strategi Multi-Provider
+#### 🔄 Provider & Model
+
+Setiap provider punya **model default** sendiri. Pengguna boleh memilih provider dan/atau
+model lain per unggahan (field `stt_provider`, `stt_model`, `llm_provider`, `llm_model`;
+daftarnya di `GET /api/v1/providers`). Yang tidak dipilih memakai pengaturan di bawah.
 
 | Variabel | Nilai yang Valid | Default | Deskripsi |
 |---|---|---|---|
-| `PRIMARY_STT` | `groq-whisper` \| `openai-whisper` \| `local-whisper` | `groq-whisper` | Provider STT utama yang digunakan pertama kali |
-| `FALLBACK_STT` | `groq-whisper` \| `openai-whisper` \| `local-whisper` | `local-whisper` | Provider STT cadangan jika primary gagal |
-| `PRIMARY_LLM` | Format LiteLLM (lihat di bawah) | `gemini/gemini-1.5-flash` | Model LLM utama untuk pembuatan notulen |
-| `FALLBACK_LLM` | Format LiteLLM (lihat di bawah) | `ollama/qwen2.5:14b` | Model LLM cadangan jika primary gagal |
+| `PRIMARY_STT` | `groq` \| `openai` \| `local`, atau `provider/model` | `groq` | Provider STT bila pengguna tidak memilih |
+| `FALLBACK_STT` | sama, atau kosong/`none` | `local` | Cadangan bila STT pilihan gagal |
+| `PRIMARY_LLM` | `gemini` \| `openai` \| `groq` \| `anthropic` \| `openrouter` \| `ollama`, atau `provider/model` | `gemini` | Provider LLM bila pengguna tidak memilih |
+| `FALLBACK_LLM` | sama, atau kosong/`none` | `ollama` | Cadangan bila LLM pilihan gagal |
 
-**Format LiteLLM untuk `PRIMARY_LLM` / `FALLBACK_LLM`:**
+Nama lama tetap diterima: `groq-whisper`, `openai-whisper`, `local-whisper`, dan string
+LiteLLM seperti `gemini/gemini-3.8-flash`, `ollama/qwen3:4b`, `gpt-4o-mini`, `claude-...`.
 
-| Provider | Format Nilai |
-|---|---|
-| Google Gemini | `gemini/gemini-1.5-flash`, `gemini/gemini-3.6-flash` |
-| Groq (Llama) | `groq/llama-3.3-70b-versatile` |
-| OpenAI | `gpt-4o-mini`, `gpt-4o` |
-| Anthropic Claude | `claude-3-5-sonnet-20241022` |
-| OpenRouter | `openrouter/...` |
-| Ollama (Lokal) | `ollama/qwen2.5:14b`, `ollama/qwen3:4b` |
+**Model default per provider** (ganti lewat variabel di kolom kiri):
+
+| Jenis | Provider | Variabel | Default | API key |
+|---|---|---|---|---|
+| STT | `groq` | `STT_GROQ_MODEL` | `whisper-large-v3-turbo` | `GROQ_API_KEY` |
+| STT | `openai` | `STT_OPENAI_MODEL` | `gpt-transcribe` | `OPENAI_API_KEY` |
+| STT | `local` (faster-whisper) | `STT_LOCAL_MODEL` | `small` | — |
+| LLM | `gemini` | `LLM_GEMINI_MODEL` | `gemini-3.8-flash` | `GEMINI_API_KEY` |
+| LLM | `openai` | `LLM_OPENAI_MODEL` | `gpt-5.4-mini` | `OPENAI_API_KEY` |
+| LLM | `groq` | `LLM_GROQ_MODEL` | `openai/gpt-oss-120b` | `GROQ_API_KEY` |
+| LLM | `anthropic` | `LLM_ANTHROPIC_MODEL` | `claude-haiku-5-5` | `CLAUDE_API_KEY` |
+| LLM | `openrouter` | `LLM_OPENROUTER_MODEL` | `openai/gpt-oss-120b` | `OPENROUTER_API_KEY` |
+| LLM | `ollama` (lokal) | `LLM_OLLAMA_MODEL` | `qwen3:4b` | — |
+
+Model faster-whisper (`local`) hanya bisa dipilih dari daftar ukuran resmi (`tiny` sampai
+`large-v3`, `large-v3-turbo`, `distil-*`) agar klien tidak bisa memicu unduhan model sembarang.
+Model Ollama harus sudah di-*pull* di server Ollama.
 
 #### 🔑 API Keys (Cloud Providers)
 
+Isi hanya provider yang dipakai. Key kosong berarti provider ditandai belum siap dan
+ditolak (HTTP 422) bila dipilih pengguna.
+
 | Variabel | Deskripsi | Kapan Dibutuhkan |
 |---|---|---|
-| `GROQ_API_KEY` | Kunci API dari [console.groq.com](https://console.groq.com) | Jika menggunakan `groq-whisper` atau Groq LLM |
-| `GEMINI_API_KEY` | Kunci API dari [aistudio.google.com](https://aistudio.google.com) | Jika menggunakan Gemini sebagai LLM |
-| `OPENAI_API_KEY` | Kunci API dari [platform.openai.com](https://platform.openai.com) | Jika menggunakan `openai-whisper` atau GPT |
-| `CLAUDE_API_KEY` | Kunci API dari [console.anthropic.com](https://console.anthropic.com) | Jika menggunakan Anthropic Claude |
-| `OPENROUTER_API_KEY` | Kunci API dari [openrouter.ai](https://openrouter.ai) | Jika menggunakan model via OpenRouter |
+| `GROQ_API_KEY` | Kunci API dari [console.groq.com](https://console.groq.com) | STT atau LLM `groq` |
+| `GEMINI_API_KEY` | Kunci API dari [aistudio.google.com](https://aistudio.google.com) | LLM `gemini` |
+| `OPENAI_API_KEY` | Kunci API dari [platform.openai.com](https://platform.openai.com) | STT atau LLM `openai` |
+| `CLAUDE_API_KEY` | Kunci API dari [console.anthropic.com](https://console.anthropic.com) | LLM `anthropic` |
+| `OPENROUTER_API_KEY` | Kunci API dari [openrouter.ai](https://openrouter.ai) | LLM `openrouter` |
 
 #### 🏠 Konfigurasi Model Lokal
 
 | Variabel | Contoh Nilai | Default | Deskripsi |
 |---|---|---|---|
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | `http://ollama:11434` | URL endpoint Ollama. Ganti ke `http://host.docker.internal:11434` jika Ollama berjalan di host, bukan di container |
-| `DEFAULT_LOCAL_STT_MODEL` | `small`, `medium`, `large-v3` | `small` | Ukuran model faster-whisper yang digunakan |
-| `DEFAULT_LOCAL_LLM_MODEL` | `qwen3:4b`, `qwen2.5:14b` | `qwen2.5:3b` | Nama model Ollama default untuk pull/inferensi |
-| `DOWNLOAD_LOCAL_LLM` | `true` \| `false` | `false` | Jika `true`, skrip `setup_local_models.sh` akan otomatis menarik model dari Ollama |
+| `DEFAULT_LOCAL_STT_MODEL` | `small` | — | Nama lama `STT_LOCAL_MODEL`; dibaca bila yang baru kosong |
+| `DEFAULT_LOCAL_LLM_MODEL` | `qwen3:4b` | — | Nama lama `LLM_OLLAMA_MODEL`; dibaca bila yang baru kosong |
+| `DOWNLOAD_LOCAL_LLM` | `true` \| `false` | `false` | Jika `true`, skrip `setup_local_models.sh` akan otomatis menarik model Ollama default |
 
 #### 📁 Storage Paths (Opsional)
 
@@ -255,10 +272,10 @@ Mode ini menjalankan semua layanan **kecuali** Ollama. Transkripsi dan ringkasan
 
 **Pastikan di `.env`:**
 ```dotenv
-PRIMARY_STT=groq-whisper
-FALLBACK_STT=local-whisper
-PRIMARY_LLM=gemini/gemini-1.5-flash
-FALLBACK_LLM=gemini/gemini-1.5-flash   # Atau provider cloud lain sebagai fallback
+PRIMARY_STT=groq
+FALLBACK_STT=local
+PRIMARY_LLM=gemini
+FALLBACK_LLM=groq   # Atau provider cloud lain sebagai fallback
 GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=AIzaSy...
 ```
@@ -281,11 +298,11 @@ Mode ini mengaktifkan container Ollama menggunakan Docker Compose Profile `local
 
 **Langkah 1 — Konfigurasi `.env` untuk Ollama Docker:**
 ```dotenv
-PRIMARY_LLM=ollama/qwen3:4b
-FALLBACK_LLM=ollama/qwen3:4b
+PRIMARY_LLM=ollama
+FALLBACK_LLM=none
 OLLAMA_BASE_URL=http://ollama:11434   # Gunakan nama service Docker, bukan host.docker.internal
 DOWNLOAD_LOCAL_LLM=true
-DEFAULT_LOCAL_LLM_MODEL=qwen3:4b
+LLM_OLLAMA_MODEL=qwen3:4b
 ```
 
 **Langkah 2 — Jalankan dengan profil `local`:**
@@ -364,8 +381,10 @@ Mengunggah file audio rapat dan mendaftarkan job transkripsi. Endpoint ini bersi
 | Field | Tipe | Wajib | Deskripsi |
 |---|:---:|:---:|---|
 | `audio` | `file` | ✅ | File audio rapat. Format yang didukung: `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, dll. |
-| `stt_provider` | `string` | ❌ | Override provider STT untuk job ini. Jika tidak diisi, menggunakan nilai `PRIMARY_STT` dari `.env`. Pilihan: `groq-whisper` \| `openai-whisper` \| `local-whisper` |
-| `llm_provider` | `string` | ❌ | Override model LLM untuk job ini (format LiteLLM). Jika tidak diisi, menggunakan nilai `PRIMARY_LLM` dari `.env`. Contoh: `gemini/gemini-1.5-flash`, `gpt-4o-mini`, `ollama/qwen3:4b` |
+| `stt_provider` | `string` | ❌ | Provider STT untuk job ini: `groq` \| `openai` \| `local`. Kosong = `PRIMARY_STT`. |
+| `stt_model` | `string` | ❌ | Model STT. Kosong = model default provider (lihat tabel *Model default per provider*). |
+| `llm_provider` | `string` | ❌ | Provider LLM: `gemini` \| `openai` \| `groq` \| `anthropic` \| `openrouter` \| `ollama`. Kosong = `PRIMARY_LLM`. |
+| `llm_model` | `string` | ❌ | Model LLM tanpa awalan provider (mis. `qwen3:8b`). Kosong = model default provider. |
 | `webhook_url` | `string (URL)` | ❌ | URL yang akan dipanggil via HTTP POST saat job selesai (berhasil maupun gagal). |
 
 **Contoh Request (cURL)**
@@ -378,8 +397,8 @@ curl -X POST http://localhost:8000/api/v1/transcriptions \
 # Upload dengan override provider spesifik
 curl -X POST http://localhost:8000/api/v1/transcriptions \
   -F "audio=@/path/to/rapat_bulanan.mp3" \
-  -F "stt_provider=openai-whisper" \
-  -F "llm_provider=gpt-4o-mini" \
+  -F "stt_provider=local" -F "stt_model=medium" \
+  -F "llm_provider=ollama" \
   -F "webhook_url=https://yourapp.com/api/callbacks/meeting-done"
 ```
 
@@ -389,9 +408,17 @@ curl -X POST http://localhost:8000/api/v1/transcriptions \
 {
   "job_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "status": "pending",
-  "message": "Audio received and job is now pending."
+  "message": "Audio received and job is now pending.",
+  "stt_provider": "local",
+  "stt_model": "medium",
+  "llm_provider": "ollama",
+  "llm_model": "qwen3:4b"
 }
 ```
+
+Pilihan yang tidak dikenal, nama model yang tidak valid, atau provider cloud tanpa API key
+dibalas `422` dengan `{"detail": "<pesan>"}` dan job tidak dibuat. Daftar pilihan beserta
+model default: `GET /api/v1/providers`.
 
 > [!IMPORTANT]
 > Simpan nilai `job_id` dari respons ini untuk mengambil hasil di langkah berikutnya.

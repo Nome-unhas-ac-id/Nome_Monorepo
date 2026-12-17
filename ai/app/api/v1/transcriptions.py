@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.database.session import get_db
 from app.models.job_record import JobRecord, JobStatus
 from app.schemas.transcription import TranscriptionResponse, JobResultResponse
+from app.services.providers import ProviderSelectionError, resolve
 from app.worker.tasks import process_audio_job
 
 router = APIRouter()
@@ -19,8 +20,10 @@ router = APIRouter()
 async def create_transcription_job(
     audio: UploadFile = File(...),
     webhook_url: Optional[AnyHttpUrl] = Form(None),
-    stt_provider: str = Form(None),
-    llm_provider: str = Form(None),
+    stt_provider: Optional[str] = Form(None),
+    stt_model: Optional[str] = Form(None),
+    llm_provider: Optional[str] = Form(None),
+    llm_model: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -28,11 +31,21 @@ async def create_transcription_job(
 
     - **audio**: File audio (mp3, wav, m4a, ogg, dll.).
     - **webhook_url** *(opsional)*: URL yang akan di-POST saat job selesai.
-    - **stt_provider** *(opsional)*: Override provider STT. Default dari `PRIMARY_STT` di config.
-      - Pilihan: `groq-whisper` | `openai-whisper` | `local-whisper`
-    - **llm_provider** *(opsional)*: Override model LLM (format LiteLLM). Default dari `PRIMARY_LLM` di config.
-      - Contoh: `gemini/gemini-1.5-flash` | `gpt-4o-mini` | `groq/llama-3.3-70b-versatile` | `ollama/qwen2.5:14b`
+    - **stt_provider** *(opsional)*: `groq` | `openai` | `local`. Default `PRIMARY_STT`.
+    - **stt_model** *(opsional)*: model STT; default model provider tersebut.
+    - **llm_provider** *(opsional)*: `gemini` | `openai` | `groq` | `anthropic` | `openrouter` | `ollama`.
+      Default `PRIMARY_LLM`.
+    - **llm_model** *(opsional)*: model LLM tanpa awalan provider; default model provider tersebut.
+
+    Nama lama tetap diterima (`groq-whisper`, `gemini/gemini-3.8-flash`, ...).
+    Daftar provider dan model default: `GET /api/v1/providers`.
     """
+    try:
+        stt = resolve("stt", stt_provider, stt_model, require_configured=True)
+        llm = resolve("llm", llm_provider, llm_model, require_configured=True)
+    except ProviderSelectionError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
     os.makedirs(settings.AUDIO_DIR, exist_ok=True)
 
     file_extension = os.path.splitext(audio.filename)[1] if audio.filename else ".wav"
@@ -43,16 +56,14 @@ async def create_transcription_job(
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(audio.file, buffer)
 
-    # Gunakan nilai dari config jika client tidak menentukan provider
-    resolved_stt = stt_provider or settings.PRIMARY_STT
-    resolved_llm = llm_provider or settings.PRIMARY_LLM
-
     job_record = JobRecord(
         id=job_id,
         file_path=file_path,
         webhook_url=str(webhook_url) if webhook_url else None,
-        stt_provider=resolved_stt,
-        llm_provider=resolved_llm,
+        stt_provider=stt.provider.id,
+        stt_model=stt.model,
+        llm_provider=llm.provider.id,
+        llm_model=llm.model,
         status=JobStatus.pending,
     )
     db.add(job_record)
@@ -66,6 +77,10 @@ async def create_transcription_job(
         job_id=job_id,
         status=JobStatus.pending,
         message="Audio received and job is now pending.",
+        stt_provider=stt.provider.id,
+        stt_model=stt.model,
+        llm_provider=llm.provider.id,
+        llm_model=llm.model,
     )
 
 
@@ -84,4 +99,8 @@ def get_transcription_result(job_id: str, db: Session = Depends(get_db)):
         status=job_record.status,
         transcript=job_record.transcript,
         structured_minutes=job_record.structured_minutes,
+        stt_provider=job_record.stt_provider,
+        stt_model=job_record.stt_model,
+        llm_provider=job_record.llm_provider,
+        llm_model=job_record.llm_model,
     )
