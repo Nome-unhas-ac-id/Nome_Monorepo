@@ -36,7 +36,13 @@ services:
       - ./ai:/app
       - ai_audio:/app/audio_data
     env_file: [./ai/.env]
-    depends_on: [ai-db, ai-redis]
+    environment:
+      WEBHOOK_SECRET: ${NOME_WEBHOOK_SECRET:-nome-dev-secret}   # harus sama dengan backend
+    depends_on:
+      ai-db:
+        condition: service_healthy            # tabel dibuat saat start; MySQL harus siap dulu
+      ai-redis:
+        condition: service_started
     networks:
       nome:
         aliases: [app]          # ai/docker/nginx/default.conf memanggil http://app:8000
@@ -51,7 +57,13 @@ services:
       - ./ai:/app
       - ai_audio:/app/audio_data
     env_file: [./ai/.env]
-    depends_on: [ai-db, ai-redis]
+    environment:
+      WEBHOOK_SECRET: ${NOME_WEBHOOK_SECRET:-nome-dev-secret}   # harus sama dengan backend
+    depends_on:
+      ai-db:
+        condition: service_healthy            # tabel dibuat saat start; MySQL harus siap dulu
+      ai-redis:
+        condition: service_started
     networks: [nome]
 
   ai-nginx:
@@ -74,6 +86,12 @@ services:
       MYSQL_ROOT_PASSWORD: ${AI_DB_PASSWORD:-secret}
     volumes:
       - ai_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${AI_DB_PASSWORD:-secret}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
     networks:
       nome:
         aliases: [db]           # DATABASE_URL di ai/.env memakai host "db"
@@ -110,6 +128,8 @@ services:
       APP_URL: http://localhost:${BACKEND_PORT:-8000}
       NOME_API_URL: http://ai-nginx           # AI dipanggil lewat jaringan Docker
       NOME_WEBHOOK_BASE_URL: http://backend:8000
+      NOME_WEBHOOK_SECRET: ${NOME_WEBHOOK_SECRET:-nome-dev-secret}
+      CORS_ALLOWED_ORIGINS: http://localhost:${FRONTEND_PORT:-8080}
     command: php artisan serve --host=0.0.0.0 --port=8000
     ports:
       - "${BACKEND_PORT:-8000}:8000"
@@ -152,8 +172,9 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------- Frontend -------
-  # Setelah frontend menjadi UI murni (P1), ia memanggil API backend.
-  # Sesuaikan nama variabel URL backend di bawah dengan yang dipakai frontend.
+  # Frontend adalah UI murni: browser memanggil API backend langsung, jadi
+  # NOME_BACKEND_URL harus alamat yang bisa dibuka dari browser (bukan nama
+  # layanan Docker), dan origin frontend harus ada di CORS_ALLOWED_ORIGINS backend.
   frontend-assets:
     <<: *node-build
     working_dir: /app

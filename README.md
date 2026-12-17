@@ -21,7 +21,7 @@ Butuh Docker Desktop (atau Docker Engine + Compose v2).
 
 ```bash
 cp ai/.env.example ai/.env        # isi API key STT/LLM
-cp .env.example .env              # opsional: ubah port
+cp .env.example .env              # port dan rahasia webhook AI -> backend
 docker compose up -d --build
 ```
 
@@ -32,6 +32,8 @@ docker compose up -d --build
 | AI (Swagger) | http://localhost:8001/docs |
 
 Tambahkan `--profile local` untuk menjalankan Ollama (LLM lokal tanpa API key). Backend dan frontend menyiapkan dirinya sendiri saat pertama kali jalan (`composer install`, `.env`, `key:generate`, `migrate`).
+
+Akun pertama dibuat lewat backend (`POST /api/auth/register` atau seeder backend); halaman daftar di frontend hanya berisi petunjuk. Compose sudah mengisi `CORS_ALLOWED_ORIGINS` backend dengan alamat frontend dan menyamakan rahasia webhook di AI dan backend dari `NOME_WEBHOOK_SECRET`. Butuh PHP 8.4 bila menjalankan backend atau frontend tanpa Docker.
 
 ## Menjalankan satu bagian saja
 
