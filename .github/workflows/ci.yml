@@ -81,5 +81,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - run: node --test tests/js/
+      - run: node --test "tests/js/*.test.js"
       - run: npm run build
