@@ -46,7 +46,8 @@ class NomeResultProcessor
                         'status'        => MemoStatus::Completed,
                         'error_message' => null,
                     ]);
-                    $job->update(['status' => AudioJobStatus::Completed]);
+                    // Provider/model yang benar-benar dipakai (bisa cadangan), bila dikirim AI.
+                    $job->update(['status' => AudioJobStatus::Completed, ...AudioJob::aiChoiceFrom($payload)]);
                 }
             );
         }
@@ -77,7 +78,7 @@ class NomeResultProcessor
                     'status'        => MemoStatus::Failed,
                     'error_message' => $message,
                 ]);
-                $job->update(['status' => AudioJobStatus::Failed]);
+                $job->update(['status' => AudioJobStatus::Failed, ...AudioJob::aiChoiceFrom($payload)]);
             }
         );
     }

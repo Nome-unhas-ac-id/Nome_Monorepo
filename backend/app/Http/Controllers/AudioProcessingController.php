@@ -40,6 +40,8 @@ class AudioProcessingController extends Controller
         $file     = $request->file('audio');
         $fileSize = $file->getSize();
         $origName = $file->getClientOriginalName();
+        $aiChoice = $request->aiChoice();
+        $previous = ['status' => $memo->status, 'error_message' => $memo->error_message];
         $path     = null;
         $audioJob = null;
 
@@ -55,21 +57,33 @@ class AudioProcessingController extends Controller
                 'audio_path' => $path,
                 'file_size'  => $fileSize,
                 'status'     => AudioJobStatus::Pending,
+                ...$aiChoice,
             ]);
 
             $memo->update(['status' => MemoStatus::Pending, 'error_message' => null]);
 
-            $jobId = $nome->submitAudio(Storage::disk('local')->path($path), $origName);
+            $submission = $nome->submitAudio(Storage::disk('local')->path($path), $origName, $aiChoice);
+            $jobId      = $submission['job_id'];
+            // Layanan AI mengembalikan provider/model final (default bila pengguna tidak memilih).
+            $resolved   = AudioJob::aiChoiceFrom($submission) + $aiChoice;
 
-            $audioJob->update(['job_id' => $jobId, 'status' => AudioJobStatus::Processing]);
+            $audioJob->update(['job_id' => $jobId, 'status' => AudioJobStatus::Processing, ...$resolved]);
             $memo->update(['status' => MemoStatus::Processing]);
 
             return $this->success([
                 'memo_id' => $memo->id,
                 'job_id'  => $jobId,
                 'status'  => MemoStatus::Processing->value,
+                'ai'      => $this->aiChoiceOf($audioJob),
             ], 'Audio diterima dan sedang diproses.', 202);
         } catch (NomeServiceException $e) {
+            if ($e->getCode() === 422) {
+                // Pilihan provider/model ditolak: bukan kegagalan pemrosesan, kembalikan memo seperti semula.
+                $this->discardUpload($memo, $previous, $audioJob, $path);
+
+                return $this->error($e->getMessage(), 422, ['ai' => [$e->getMessage()]]);
+            }
+
             $this->failUpload($memo, $audioJob, $path, $e->getMessage());
 
             return $this->error($e->getMessage(), 502);
@@ -105,12 +119,46 @@ class AudioProcessingController extends Controller
                     'status'     => $audioJob->status->value,
                     'file_size'  => $audioJob->file_size,
                     'updated_at' => $audioJob->updated_at,
+                    'ai'         => $this->aiChoiceOf($audioJob),
                 ],
             ], 'Status berhasil diambil.');
         } catch (Throwable $e) {
             Log::error('AudioProcessingController@status gagal', ['error' => $e->getMessage()]);
 
             return $this->error('Gagal mengambil status.', 500);
+        }
+    }
+
+    /**
+     * Provider/model STT dan LLM sebuah job (null pada job lama).
+     *
+     * @return array{stt: ?array{provider: string, model: ?string}, llm: ?array{provider: string, model: ?string}}
+     */
+    private function aiChoiceOf(AudioJob $audioJob): array
+    {
+        $pair = fn (?string $provider, ?string $model) => $provider === null ? null : ['provider' => $provider, 'model' => $model];
+
+        return [
+            'stt' => $pair($audioJob->stt_provider, $audioJob->stt_model),
+            'llm' => $pair($audioJob->llm_provider, $audioJob->llm_model),
+        ];
+    }
+
+    /**
+     * Batalkan unggahan yang ditolak sebelum diproses: hapus job dan berkas, pulihkan status memo.
+     *
+     * @param  array{status: MemoStatus, error_message: ?string}  $previous
+     */
+    private function discardUpload(Memo $memo, array $previous, ?AudioJob $audioJob, ?string $path): void
+    {
+        try {
+            $memo->update($previous);
+            $audioJob?->delete();
+            if ($path !== null) {
+                Storage::disk('local')->delete($path);
+            }
+        } catch (Throwable $e) {
+            Log::error('discardUpload gagal', ['error' => $e->getMessage()]);
         }
     }
 

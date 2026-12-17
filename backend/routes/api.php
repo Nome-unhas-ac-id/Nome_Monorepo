@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AiProviderController;
 use App\Http\Controllers\AudioProcessingController;
 use App\Http\Controllers\MemoController;
 use App\Http\Controllers\WebhookController;
@@ -22,6 +23,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::post('/memos/{id}/upload-audio', [AudioProcessingController::class, 'upload']);
     Route::get('/memos/{id}/status', [AudioProcessingController::class, 'status']);
+    Route::get('/ai/providers', [AiProviderController::class, 'index']);
     Route::get('/memos/{id}/preview', [ExportController::class, 'preview']);
     Route::get('/memos/{id}/export/pdf', [ExportController::class, 'exportPdf']);
     Route::get('/memos/{id}/export/docx', [ExportController::class, 'exportDocx']);
