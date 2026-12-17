@@ -45,6 +45,8 @@ class Settings:
     # --- Model default per provider STT ---
     STT_GROQ_MODEL: str = _env("STT_GROQ_MODEL", "whisper-large-v3-turbo")
     STT_OPENAI_MODEL: str = _env("STT_OPENAI_MODEL", "gpt-transcribe")
+    STT_GEMINI_MODEL: str = _env("STT_GEMINI_MODEL", "gemini-3.8-flash")
+    STT_OPENROUTER_MODEL: str = _env("STT_OPENROUTER_MODEL", "google/gemini-3.8-flash")
     STT_LOCAL_MODEL: str = _env("STT_LOCAL_MODEL", "small", "DEFAULT_LOCAL_STT_MODEL")
 
     # --- Model default per provider LLM (tanpa awalan provider) ---
@@ -70,6 +72,17 @@ class Settings:
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
     # Konteks default Ollama kecil (2048-4096 token) dan memotong prompt panjang diam-diam.
     OLLAMA_NUM_CTX: int = _number("OLLAMA_NUM_CTX", 8192, int)
+
+    # --- Model lokal yang boleh diunduh pengguna lewat UI ---
+    # Dibatasi agar pengguna tidak bisa membuat server menarik model sembarang.
+    LOCAL_STT_DOWNLOADS: str = _env(
+        "LOCAL_STT_DOWNLOADS", "tiny,base,small,medium,large-v3-turbo,large-v3")
+    OLLAMA_DOWNLOADS: str = _env(
+        "OLLAMA_DOWNLOADS", "qwen3:1.7b,qwen3:4b,qwen3:8b,gemma3:4b,llama3.2:3b")
+
+    # --- Daftar model dari API provider ---
+    # Berapa lama daftar model per API key disimpan di memori (detik).
+    MODEL_CATALOG_TTL: int = _number("MODEL_CATALOG_TTL", 600, int)
 
     # --- Dialek & perapian transkrip ---
     # Bahasa audio untuk STT (ISO-639-1). Kosongkan (STT_LANGUAGE=) untuk deteksi otomatis.

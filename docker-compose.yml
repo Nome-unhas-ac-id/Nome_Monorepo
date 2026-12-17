@@ -35,6 +35,7 @@ services:
     volumes:
       - ./ai:/app
       - ai_audio:/app/audio_data
+      - whisper_models:/root/.cache/huggingface   # model Whisper lokal yang diunduh lewat Pengaturan
     env_file: [./ai/.env]
     environment:
       WEBHOOK_SECRET: ${NOME_WEBHOOK_SECRET:-nome-dev-secret}   # harus sama dengan backend
@@ -56,6 +57,7 @@ services:
     volumes:
       - ./ai:/app
       - ai_audio:/app/audio_data
+      - whisper_models:/root/.cache/huggingface   # sama dengan ai-api agar model yang diunduh terpakai
     env_file: [./ai/.env]
     environment:
       WEBHOOK_SECRET: ${NOME_WEBHOOK_SECRET:-nome-dev-secret}   # harus sama dengan backend
@@ -203,6 +205,7 @@ volumes:
   ai_audio:
   ai_db:
   ollama_data:
+  whisper_models:
 
 networks:
   nome:

@@ -4,21 +4,25 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.v1 import providers as providers_api
 from app.core.config import settings
 from app.database.session import SessionLocal
 from app.main import app
 from app.models.job_record import JobRecord
+from app.services import local_models, model_catalog
+from app.services.model_catalog import CatalogUnavailable, InvalidKeyError, ModelList
 from app.worker import tasks
 
 
 @pytest.fixture
 def client(monkeypatch):
-    queued = []
-    monkeypatch.setattr(tasks.process_audio_job, "delay", lambda job_id: queued.append(job_id))
-    monkeypatch.setattr(providers_api, "_ollama_online", lambda: True)
+    queued, task_keys = [], []
+
+    def delay(job_id, api_keys=None):
+        queued.append(job_id)
+        task_keys.append(api_keys)
+    monkeypatch.setattr(tasks.process_audio_job, "delay", delay)
     c = TestClient(app)
-    c.queued = queued
+    c.queued, c.task_keys = queued, task_keys
     return c
 
 
@@ -38,7 +42,7 @@ def record(job_id):
         db.close()
 
 
-def test_tanpa_pilihan_memakai_default_server(client):
+def test_tanpa_pilihan_memakai_default_server(client, keys):
     response = upload(client)
     assert response.status_code == 202
     body = response.json()
@@ -48,6 +52,38 @@ def test_tanpa_pilihan_memakai_default_server(client):
     assert (job.stt_provider, job.stt_model, job.llm_provider, job.llm_model) == (
         "groq", "whisper-large-v3-turbo", "gemini", "gemini-3.8-flash")
     assert client.queued == [body["job_id"]]
+    assert client.task_keys == [None]
+
+
+def test_tanpa_key_server_default_beralih_ke_provider_yang_siap(client):
+    body = upload(client).json()
+    assert (body["stt_provider"], body["stt_model"]) == ("local", "small")
+    assert (body["llm_provider"], body["llm_model"]) == ("ollama", "qwen3:4b")
+
+
+def test_key_pengguna_dipakai_dan_hanya_diteruskan_ke_worker(client):
+    keys = {"gemini": "AIza-user-key-1", "groq": "gsk_user_key_1"}
+    response = upload(client, api_keys=json.dumps(keys))
+    assert response.status_code == 202
+    body = response.json()
+    assert (body["stt_provider"], body["llm_provider"]) == ("groq", "gemini")
+    assert client.task_keys == [keys]
+    job = record(body["job_id"])
+    assert "AIza-user-key-1" not in json.dumps({c.name: str(getattr(job, c.name)) for c in job.__table__.columns})
+
+
+def test_belum_ada_key_maupun_model_lokal_ditolak_dengan_petunjuk(client, local):
+    local["stt"], local["ollama"] = [], None
+    response = upload(client)
+    assert response.status_code == 422
+    assert "Masukkan minimal 1 API key" in response.json()["detail"]
+    assert client.queued == []
+
+
+def test_api_keys_tidak_valid_ditolak_422(client):
+    response = upload(client, api_keys='{"azure": "abcdefgh"}')
+    assert response.status_code == 422
+    assert "tidak dikenal" in response.json()["detail"]
 
 
 def test_pilihan_provider_dan_model_disimpan(client, keys):
@@ -142,3 +178,67 @@ def test_daftar_provider(client, monkeypatch):
     assert openai["configured"] is False and openai["available"] is False
     ollama = next(p for p in body["llm"]["providers"] if p["id"] == "ollama")
     assert ollama["available"] is True and ollama["local"] is True
+    assert body["stt"]["ready"] is True and body["llm"]["ready"] is True
+
+
+def test_katalog_dengan_key_pengguna(client, monkeypatch, local):
+    local["stt"], local["ollama"] = [], None
+    monkeypatch.setattr(model_catalog, "fetch_models",
+                        lambda key_id, api_key, use_cache=True: ModelList(llm=("claude-haiku-5-5", "claude-opus-5-5")))
+    body = client.post("/api/v1/providers/catalog", json={"api_keys": {"anthropic": "sk-ant-user-1"}}).json()
+    assert body["llm"]["default"] == {"provider": "anthropic", "model": "claude-haiku-5-5"}
+    assert [p["id"] for p in body["llm"]["providers"] if p["available"]] == ["anthropic"]
+    # Claude tidak punya STT: pengguna diberi tahu.
+    assert body["stt"]["ready"] is False and "Masukkan minimal 1 API key" in body["stt"]["message"]
+    assert "sk-ant-user-1" not in json.dumps(body)
+
+
+def test_katalog_menolak_key_aneh(client):
+    response = client.post("/api/v1/providers/catalog", json={"api_keys": {"azure": "abcdefgh"}})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("outcome,valid", [
+    (ModelList(stt=("whisper-large-v3",), llm=("openai/gpt-oss-120b",)), True),
+    (InvalidKeyError("Invalid API Key"), False),
+    (CatalogUnavailable("timeout"), None),
+])
+def test_verifikasi_key(client, monkeypatch, outcome, valid):
+    def fetch(key_id, api_key, use_cache=True):
+        assert (key_id, api_key, use_cache) == ("groq", "gsk_user_key_1", False)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+    monkeypatch.setattr(model_catalog, "fetch_models", fetch)
+    body = client.post("/api/v1/providers/verify-key", json={"provider": "groq", "api_key": "gsk_user_key_1"}).json()
+    assert body["valid"] is valid
+    if valid:
+        assert (body["stt_models"], body["llm_models"]) == (1, 1)
+
+
+def test_daftar_dan_unduh_model_lokal(client, monkeypatch, local):
+    started = []
+    monkeypatch.setattr(local_models.threading, "Thread",
+                        lambda target, args, **kw: type("T", (), {"start": lambda self: started.append(args)})())
+    body = client.get("/api/v1/local-models").json()
+    small = next(m for m in body["stt"]["models"] if m["id"] == "small")
+    assert small["installed"] is True and small["status"] == "installed"
+    turbo = next(m for m in body["stt"]["models"] if m["id"] == "large-v3-turbo")
+    assert turbo["installed"] is False and turbo["downloadable"] is True
+    assert body["llm"]["online"] is True
+
+    response = client.post("/api/v1/local-models", json={"kind": "stt", "model": "large-v3-turbo"})
+    assert response.status_code == 202 and response.json()["status"] == "downloading"
+    assert started == [("stt", "large-v3-turbo")]
+    # Unduhan yang sedang berjalan tidak dimulai dua kali.
+    client.post("/api/v1/local-models", json={"kind": "stt", "model": "large-v3-turbo"})
+    assert started == [("stt", "large-v3-turbo")]
+    turbo = next(m for m in client.get("/api/v1/local-models").json()["stt"]["models"] if m["id"] == "large-v3-turbo")
+    assert turbo["status"] == "downloading"
+    local_models._downloads.clear()
+
+    assert client.post("/api/v1/local-models", json={"kind": "stt", "model": "small"}).json()["status"] == "installed"
+    assert client.post("/api/v1/local-models", json={"kind": "llm", "model": "org/apa-saja"}).status_code == 422
+    local["ollama"] = None
+    response = client.post("/api/v1/local-models", json={"kind": "llm", "model": "qwen3:8b"})
+    assert response.status_code == 422 and "Ollama belum berjalan" in response.json()["detail"]

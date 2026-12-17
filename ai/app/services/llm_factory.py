@@ -44,8 +44,9 @@ class LLMFactory:
         import litellm
 
         kwargs = {}
-        if selection.provider.api_key:
-            kwargs["api_key"] = selection.provider.api_key
+        api_key = selection.api_key or selection.provider.api_key  # key pengguna, lalu key server
+        if api_key:
+            kwargs["api_key"] = api_key
         if selection.provider.id == "ollama":
             kwargs["api_base"] = settings.OLLAMA_BASE_URL
             kwargs["num_ctx"] = settings.OLLAMA_NUM_CTX

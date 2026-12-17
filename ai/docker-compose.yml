@@ -9,6 +9,7 @@ services:
     volumes:
       - ./:/app # Sesuaikan working directory ke standar Python
       - audio_data:/app/audio_data # Ubah path penyimpanan lokal
+      - whisper_models:/root/.cache/huggingface # model Whisper lokal, dibagi dengan worker
     env_file:
       - .env
     depends_on:
@@ -27,6 +28,7 @@ services:
     volumes:
       - ./:/app
       - audio_data:/app/audio_data
+      - whisper_models:/root/.cache/huggingface
     env_file:
       - .env
     depends_on:
@@ -87,6 +89,7 @@ volumes:
   audio_data:
   db_data:
   ollama_data:
+  whisper_models:
 
 networks:
   srs_network:

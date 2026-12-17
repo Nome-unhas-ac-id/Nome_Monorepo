@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.api.v1 import transcriptions, health, providers
+from app.api.v1 import transcriptions, health, providers, local_models
 from app.database.session import engine
 from app.database.schema import ensure_schema
 
@@ -18,6 +18,11 @@ app.include_router(
     providers.router,
     prefix="/api/v1/providers",
     tags=["providers"],
+)
+app.include_router(
+    local_models.router,
+    prefix="/api/v1/local-models",
+    tags=["local-models"],
 )
 app.include_router(
     health.router,

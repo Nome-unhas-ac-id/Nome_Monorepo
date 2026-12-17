@@ -4,6 +4,8 @@ import json
 import shutil
 import hashlib
 import logging
+from typing import Optional
+
 import requests
 from celery import Celery
 from app.database.session import SessionLocal
@@ -13,7 +15,7 @@ from app.services.stt_factory import STTFactory
 from app.services.llm_factory import LLMFactory
 from app.services import lexicon
 from app.services.lexicon import parse_glossary
-from app.services.providers import fallback, resolve
+from app.services.providers import Availability, fallback, resolve
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -61,7 +63,9 @@ def _dispatch_webhook(webhook_url: str, payload: dict) -> None:
 
 
 @celery_app.task(name="process_audio_job")
-def process_audio_job(job_id: str):
+def process_audio_job(job_id: str, api_keys: Optional[dict] = None):
+    """`api_keys`: API key pengguna untuk job ini (tidak disimpan); key server dipakai bila kosong."""
+    keys = api_keys or {}
     db = SessionLocal()
     job = None
     try:
@@ -84,8 +88,10 @@ def process_audio_job(job_id: str):
         # --- 3. SPEECH-TO-TEXT (Transcription with Fallback) ---
         # Job lama hanya menyimpan provider (mis. "groq-whisper"); resolve()
         # mengisi model default provider tersebut.
-        primary_stt = resolve("stt", job.stt_provider, job.stt_model)
-        fallback_stt = fallback("stt")
+        # Cadangan hanya dipakai bila siap (punya key / model lokal sudah diunduh).
+        availability = Availability(keys)
+        primary_stt = resolve("stt", job.stt_provider, job.stt_model, keys=keys)
+        fallback_stt = fallback("stt", availability=availability, only_ready=True)
         # Glosarium pengguna (opsional) + kamus bawaan Makassar/Sulsel sebagai prompt STT.
         glossary = parse_glossary(job.glossary)
         stt_prompt = lexicon.stt_prompt(glossary)
@@ -105,8 +111,8 @@ def process_audio_job(job_id: str):
                     f" (confidence scores: {'yes' if stt_result.has_confidence else 'no'}).")
 
         # --- 4. LLM: rapikan transkrip + ekstrak entitas, lalu notulen (with Fallback) ---
-        primary_llm = resolve("llm", job.llm_provider, job.llm_model)
-        fallback_llm = fallback("llm")
+        primary_llm = resolve("llm", job.llm_provider, job.llm_model, keys=keys)
+        fallback_llm = fallback("llm", availability=availability, only_ready=True)
 
         logger.info(f"Starting LLM stage [primary={primary_llm}, fallback={fallback_llm}]...")
         llm_result, used_llm = LLMFactory.process_with_fallback(
