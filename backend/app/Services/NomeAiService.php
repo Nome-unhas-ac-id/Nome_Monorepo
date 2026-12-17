@@ -22,11 +22,12 @@ class NomeAiService
      * @param  string  $absolutePath  Path absolut berkas audio di server
      * @param  string  $originalName  Nama berkas yang dikirim ke Nome
      * @param  array<string, string>  $aiChoice  stt_provider, stt_model, llm_provider, llm_model (opsional)
+     * @param  array<string, string>  $apiKeys  API key pengguna [provider => key]; hanya untuk job ini
      * @return array{job_id: string, stt_provider?: string, stt_model?: string, llm_provider?: string, llm_model?: string}
      *
      * @throws NomeServiceException Kode 422 bila layanan AI menolak pilihan provider/model.
      */
-    public function submitAudio(string $absolutePath, string $originalName, array $aiChoice = []): array
+    public function submitAudio(string $absolutePath, string $originalName, array $aiChoice = [], array $apiKeys = []): array
     {
         $client = $this->client();
 
@@ -45,6 +46,7 @@ class NomeAiService
                 ->post('/api/v1/transcriptions', [
                     'webhook_url' => $this->buildWebhookUrl(),
                     ...AudioJob::aiChoiceFrom($aiChoice),
+                    ...($apiKeys === [] ? [] : ['api_keys' => json_encode($apiKeys, JSON_THROW_ON_ERROR)]),
                 ]);
         } catch (ConnectionException $e) {
             Log::error('Nome: koneksi gagal saat mengirim audio', ['error' => $e->getMessage()]);
@@ -86,16 +88,23 @@ class NomeAiService
     }
 
     /**
-     * Daftar provider STT/LLM beserta model default (GET /api/v1/providers).
+     * Provider STT/LLM untuk satu pengguna: kesiapan, default, dan model yang
+     * disediakan API key-nya (POST /api/v1/providers/catalog). Layanan AI lama
+     * tanpa endpoint itu dijawab dari GET /api/v1/providers (key server saja).
      *
-     * @return array{stt: array<string, mixed>, llm: array<string, mixed>}
+     * @param  array<string, string>  $apiKeys  API key pengguna [provider => key]
+     * @return array{stt: array<string, mixed>, llm: array<string, mixed>, keys: list<array<string, mixed>>}
      *
      * @throws NomeServiceException
      */
-    public function getProviders(): array
+    public function getProviders(array $apiKeys = []): array
     {
         try {
-            $response = $this->client()->timeout(10)->get('/api/v1/providers');
+            // Daftar model diambil dari setiap provider secara paralel (maks. ~10 detik).
+            $response = $this->client()->timeout(30)->post('/api/v1/providers/catalog', ['api_keys' => (object) $apiKeys]);
+            if (in_array($response->status(), [404, 405], true)) {
+                $response = $this->client()->timeout(10)->get('/api/v1/providers');
+            }
         } catch (NomeServiceException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -108,7 +117,120 @@ class NomeAiService
             throw new NomeServiceException("Daftar provider AI tidak tersedia (HTTP {$response->status()}).", $response->status());
         }
 
-        return ['stt' => $this->providerGroup($data['stt']), 'llm' => $this->providerGroup($data['llm'])];
+        $keys = [];
+        foreach ((array) ($data['keys'] ?? []) as $key) {
+            if (is_array($key) && is_string($key['id'] ?? null)) {
+                $keys[] = [
+                    'id'     => $key['id'],
+                    'label'  => (string) ($key['label'] ?? $key['id']),
+                    'source' => in_array($key['source'] ?? null, ['user', 'server'], true) ? $key['source'] : null,
+                    'valid'  => is_bool($key['valid'] ?? null) ? $key['valid'] : null,
+                    'error'  => is_string($key['error'] ?? null) ? $key['error'] : null,
+                ];
+            }
+        }
+
+        return ['stt' => $this->providerGroup($data['stt']), 'llm' => $this->providerGroup($data['llm']), 'keys' => $keys];
+    }
+
+    /**
+     * Periksa API key ke provider-nya lewat layanan AI.
+     *
+     * @return array{valid: ?bool, message: string}  valid null = belum bisa diperiksa
+     */
+    public function verifyKey(string $provider, string $apiKey): array
+    {
+        try {
+            $response = $this->client()->timeout(20)->post('/api/v1/providers/verify-key', [
+                'provider' => $provider,
+                'api_key'  => $apiKey,
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('Nome: gagal memeriksa API key', ['provider' => $provider, 'error' => $e->getMessage()]);
+
+            return ['valid' => null, 'message' => 'layanan AI tidak terjangkau.'];
+        }
+
+        if (! $response->successful()) {
+            return ['valid' => null, 'message' => "layanan AI membalas HTTP {$response->status()}."];
+        }
+
+        $valid = $response->json('valid');
+
+        return [
+            'valid'   => is_bool($valid) ? $valid : null,
+            'message' => Str::limit((string) $response->json('message', ''), 300),
+        ];
+    }
+
+    /**
+     * Model lokal (Whisper, Ollama) yang terpasang dan yang bisa diunduh.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws NomeServiceException
+     */
+    public function getLocalModels(): array
+    {
+        try {
+            $response = $this->client()->timeout(15)->get('/api/v1/local-models');
+        } catch (NomeServiceException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new NomeServiceException('Tidak dapat terhubung ke layanan AI.', 0, $e);
+        }
+
+        $data = $response->json();
+        if (! $response->successful() || ! is_array($data['stt'] ?? null) || ! is_array($data['llm'] ?? null)) {
+            throw new NomeServiceException("Daftar model lokal tidak tersedia (HTTP {$response->status()}).", $response->status());
+        }
+
+        $group = fn (array $group) => [
+            'online' => (bool) ($group['online'] ?? false),
+            'models' => array_values(array_map(fn (array $model) => [
+                'id'           => (string) $model['id'],
+                'size_mb'      => is_int($model['size_mb'] ?? null) ? $model['size_mb'] : null,
+                'installed'    => (bool) ($model['installed'] ?? false),
+                'downloadable' => (bool) ($model['downloadable'] ?? false),
+                'status'       => (string) ($model['status'] ?? 'not_installed'),
+                'progress'     => is_numeric($model['progress'] ?? null) ? (float) $model['progress'] : null,
+                'error'        => is_string($model['error'] ?? null) ? $model['error'] : null,
+            ], array_filter((array) ($group['models'] ?? []), fn ($model) => is_array($model) && is_string($model['id'] ?? null)))),
+        ];
+
+        return ['stt' => $group($data['stt']), 'llm' => $group($data['llm'])];
+    }
+
+    /**
+     * Minta layanan AI mengunduh model lokal di latar belakang.
+     *
+     * @return array{status: string, progress: ?float, error: ?string}
+     *
+     * @throws NomeServiceException Kode 422 bila model tidak boleh diunduh atau Ollama mati.
+     */
+    public function downloadLocalModel(string $kind, string $model): array
+    {
+        try {
+            $response = $this->client()->timeout(20)->post('/api/v1/local-models', ['kind' => $kind, 'model' => $model]);
+        } catch (NomeServiceException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new NomeServiceException('Tidak dapat terhubung ke layanan AI.', 0, $e);
+        }
+
+        $detail = $response->json('detail');
+        if ($response->status() === 422) {
+            throw new NomeServiceException(is_string($detail) ? Str::limit($detail, 300) : 'Model tidak dapat diunduh.', 422);
+        }
+        if (! $response->successful()) {
+            throw new NomeServiceException("Layanan AI menolak permintaan (HTTP {$response->status()}).", $response->status());
+        }
+
+        return [
+            'status'   => (string) $response->json('status', 'downloading'),
+            'progress' => is_numeric($response->json('progress')) ? (float) $response->json('progress') : null,
+            'error'    => is_string($response->json('error')) ? $response->json('error') : null,
+        ];
     }
 
     /**
@@ -136,12 +258,22 @@ class NomeAiService
                 'default_model'        => (string) ($provider['default_model'] ?? ''),
                 'models'               => array_values(array_filter((array) ($provider['models'] ?? []), 'is_string')),
                 'custom_model_allowed' => (bool) ($provider['custom_model_allowed'] ?? true),
+                // user = key pengguna, server = key .env, null = belum ada key / lokal
+                'key_source'           => in_array($provider['key_source'] ?? null, ['user', 'server'], true) ? $provider['key_source'] : null,
+                // live = dari API provider, suggested = saran bawaan, installed = model lokal terpasang
+                'models_source'        => is_string($provider['models_source'] ?? null) ? $provider['models_source'] : 'suggested',
+                'error'                => is_string($provider['error'] ?? null) ? Str::limit($provider['error'], 300) : null,
             ];
         }
 
+        $default = $selection($group['default'] ?? null);
+
         return [
-            'default'   => $selection($group['default'] ?? null),
+            'default'   => $default,
             'fallback'  => $selection($group['fallback'] ?? null),
+            // Layanan AI lama tidak mengirim `ready`: anggap siap bila ada default.
+            'ready'     => is_bool($group['ready'] ?? null) ? $group['ready'] : $default !== null,
+            'message'   => is_string($group['message'] ?? null) ? $group['message'] : null,
             'providers' => $providers,
         ];
     }
