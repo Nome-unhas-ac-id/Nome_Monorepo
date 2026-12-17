@@ -6,21 +6,38 @@ export class ApiError extends Error {
     }
 }
 
-/** Create a same-origin Bearer client. Tokens live only in this browser tab. */
-export function createApiClient({ storage, fetchImpl = globalThis.fetch, onUnauthorized = () => {} }) {
+/**
+ * Read the backend API base from <meta name="nome-api-base">, falling back to same-origin "/api/".
+ * @param {Document} [doc]
+ * @returns {string} Base URL ending with "/".
+ */
+export function apiBaseFromDocument(doc = globalThis.document) {
+    const value = doc?.querySelector?.('meta[name="nome-api-base"]')?.content?.trim();
+    return value ? value.replace(/\/*$/, '/') : '/api/';
+}
+
+/**
+ * Create a Bearer client for the Nome backend (repo Nome_Back_End). Tokens live only in this browser tab.
+ * @param {{storage: Storage, baseUrl?: string, fetchImpl?: typeof fetch, onUnauthorized?: () => void}} options
+ */
+export function createApiClient({ storage, baseUrl = '/api/', fetchImpl = globalThis.fetch, onUnauthorized = () => {} }) {
     const tokenKey = 'nome_api_token';
+    const base = baseUrl.replace(/\/*$/, '/');
+    // A free ngrok tunnel answers browser requests with a warning page unless this header is sent.
+    const viaNgrok = /\.ngrok(-free)?\.(app|dev|io)\//.test(base);
     const clear = () => storage.removeItem(tokenKey);
     async function send(path, { method = 'GET', body, signal, anonymous = false } = {}) {
         const headers = { Accept: 'application/json' };
+        if (viaNgrok) headers['ngrok-skip-browser-warning'] = '1';
         const token = anonymous ? null : storage.getItem(tokenKey);
         if (token) headers.Authorization = 'Bearer ' + token;
         const multipart = body instanceof FormData;
         if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
         let response;
         try {
-            response = await fetchImpl('/api/' + path.replace(/^\/+/, ''), {
+            response = await fetchImpl(base + path.replace(/^\/+/, ''), {
                 method, headers, body: body === undefined ? undefined : (multipart ? body : JSON.stringify(body)),
-                signal, credentials: 'same-origin',
+                signal, credentials: 'omit',
             });
         } catch (error) {
             if (error.name === 'AbortError') throw error;

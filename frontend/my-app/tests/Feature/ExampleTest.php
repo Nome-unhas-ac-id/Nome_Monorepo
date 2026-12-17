@@ -63,4 +63,28 @@ class ExampleTest extends TestCase
             ->assertSee("selectedStatus = 'failed'", false)
             ->assertDontSee('selectedCategory');
     }
+
+    public function test_pages_point_the_api_client_at_the_configured_backend(): void
+    {
+        config(['services.backend.url' => 'https://backend.example.test']);
+
+        $this->get('/memo')
+            ->assertOk()
+            ->assertSee('<meta name="nome-api-base" content="https://backend.example.test/api/">', false);
+    }
+
+    public function test_without_a_backend_url_the_api_client_stays_same_origin(): void
+    {
+        config(['services.backend.url' => '']);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('<meta name="nome-api-base" content="/api/">', false);
+    }
+
+    public function test_frontend_no_longer_serves_its_own_api(): void
+    {
+        $this->postJson('/api/auth/login', ['email' => 'a@b.test', 'password' => 'x'])->assertNotFound();
+        $this->postJson('/api/webhooks/nome-callback', [])->assertNotFound();
+    }
 }

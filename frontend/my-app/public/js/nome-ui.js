@@ -1,4 +1,4 @@
-import { createApiClient } from './api-client.js';
+import { apiBaseFromDocument, createApiClient } from './api-client.js';
 
 const statusLabels = { draft: 'Draf', pending: 'Antrean', processing: 'Diproses', completed: 'Selesai', failed: 'Gagal' };
 const fieldErrors = errors => Object.fromEntries(Object.entries(errors ?? {}).map(([key, values]) => [key, Array.isArray(values) ? values[0] : values]));
@@ -14,6 +14,7 @@ export function registerNome(Alpine) {
         async initialize() {
             this.api = createApiClient({
                 storage: sessionStorage,
+                baseUrl: apiBaseFromDocument(document),
                 onUnauthorized: () => {
                     this.isLoggedIn = false;
                     this.user = null;
