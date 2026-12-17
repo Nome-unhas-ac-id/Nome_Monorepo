@@ -10,6 +10,20 @@ def _env(name: str, default: str, *legacy: str) -> str:
     return default
 
 
+def _flag(name: str, default: bool) -> bool:
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return default
+    return value not in ("0", "false", "no", "off")
+
+
+def _number(name: str, default, cast):
+    try:
+        return cast(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
 class Settings:
     # --- Database & Message Broker ---
     DATABASE_URL: str = os.getenv(
@@ -54,6 +68,20 @@ class Settings:
 
     # --- Local Inference (Ollama) ---
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
+    # Konteks default Ollama kecil (2048-4096 token) dan memotong prompt panjang diam-diam.
+    OLLAMA_NUM_CTX: int = _number("OLLAMA_NUM_CTX", 8192, int)
+
+    # --- Dialek & perapian transkrip ---
+    # Bahasa audio untuk STT (ISO-639-1). Kosongkan (STT_LANGUAGE=) untuk deteksi otomatis.
+    STT_LANGUAGE: str = os.getenv("STT_LANGUAGE", "id").strip()
+    # Kirim kamus bawaan Makassar/Sulsel sebagai prompt ke STT.
+    STT_DIALECT_PROMPT: bool = _flag("STT_DIALECT_PROMPT", True)
+    # Kata/segmen dengan keyakinan STT di bawah ambang ini ditandai ragu (0-1).
+    STT_LOW_CONFIDENCE: float = _number("STT_LOW_CONFIDENCE", 0.4, float)
+    # Tahap kedua: LLM merapikan transkrip dan mengekstrak nama/tempat/istilah.
+    TRANSCRIPT_CLEANUP: bool = _flag("TRANSCRIPT_CLEANUP", True)
+    # Panjang potongan transkrip per panggilan LLM saat merapikan.
+    CLEANUP_CHUNK_CHARS: int = _number("CLEANUP_CHUNK_CHARS", 3000, int)
 
     # --- Storage Paths ---
     AUDIO_DIR: str = os.getenv("AUDIO_DIR", "/app/audio_data/")

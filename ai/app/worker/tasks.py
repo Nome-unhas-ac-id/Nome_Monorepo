@@ -11,6 +11,8 @@ from app.models.job_record import JobRecord, JobStatus
 from app.services.audio_processor import AudioProcessor
 from app.services.stt_factory import STTFactory
 from app.services.llm_factory import LLMFactory
+from app.services import lexicon
+from app.services.lexicon import parse_glossary
 from app.services.providers import fallback, resolve
 from app.core.config import settings
 
@@ -84,32 +86,42 @@ def process_audio_job(job_id: str):
         # mengisi model default provider tersebut.
         primary_stt = resolve("stt", job.stt_provider, job.stt_model)
         fallback_stt = fallback("stt")
+        # Glosarium pengguna (opsional) + kamus bawaan Makassar/Sulsel sebagai prompt STT.
+        glossary = parse_glossary(job.glossary)
+        stt_prompt = lexicon.stt_prompt(glossary)
 
         logger.info(f"Transcribing {len(chunks)} chunks [primary={primary_stt}, fallback={fallback_stt}]...")
-        transcript, used_stt = STTFactory.transcribe_with_fallback(
+        stt_result, used_stt = STTFactory.transcribe_with_fallback(
             chunks,
             primary=primary_stt,
             fallback=fallback_stt,
+            prompt=stt_prompt,
+            language=settings.STT_LANGUAGE,
         )
-        job.transcript = transcript
+        job.transcript = stt_result.text
         job.stt_provider, job.stt_model = used_stt.provider.id, used_stt.model
         db.commit()
-        logger.info(f"Job {job_id} transcription completed with {used_stt}.")
+        logger.info(f"Job {job_id} transcription completed with {used_stt}"
+                    f" (confidence scores: {'yes' if stt_result.has_confidence else 'no'}).")
 
-        # --- 4. LLM SUMMARIZATION (Meeting Minutes with Fallback) ---
+        # --- 4. LLM: rapikan transkrip + ekstrak entitas, lalu notulen (with Fallback) ---
         primary_llm = resolve("llm", job.llm_provider, job.llm_model)
         fallback_llm = fallback("llm")
 
-        logger.info(f"Starting LLM summarization [primary={primary_llm}, fallback={fallback_llm}]...")
-        structured_minutes, used_llm = LLMFactory.generate_minutes_with_fallback(
-            transcript,
+        logger.info(f"Starting LLM stage [primary={primary_llm}, fallback={fallback_llm}]...")
+        llm_result, used_llm = LLMFactory.process_with_fallback(
+            stt_result,
             primary=primary_llm,
             fallback=fallback_llm,
+            glossary=glossary,
         )
         job.llm_provider, job.llm_model = used_llm.provider.id, used_llm.model
 
         # --- 5. SIMPAN HASIL FINAL & CLEANUP ---
-        job.structured_minutes = structured_minutes
+        job.clean_transcript = llm_result.clean_transcript
+        job.entities = (json.dumps(llm_result.entities, ensure_ascii=False)
+                        if llm_result.entities is not None else None)
+        job.structured_minutes = llm_result.minutes
         job.status = JobStatus.completed
         db.commit()
         logger.info(f"Job {job_id} marked as COMPLETED in database.")
@@ -127,6 +139,8 @@ def process_audio_job(job_id: str):
                     "job_id": job.id,
                     "status": job.status.value,
                     "transcript": job.transcript,
+                    "clean_transcript": job.clean_transcript,
+                    "entities": llm_result.entities,
                     "structured_minutes": job.structured_minutes,
                     # provider/model yang benar-benar dipakai (bisa cadangan)
                     "stt_provider": job.stt_provider,

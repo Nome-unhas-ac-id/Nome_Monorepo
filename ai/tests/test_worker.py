@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import pytest
@@ -7,42 +8,54 @@ from app.database.schema import ensure_schema
 from app.database.session import SessionLocal
 from app.models.job_record import JobRecord, JobStatus
 from app.services.llm_factory import LLMFactory
-from app.services.stt_factory import STTFactory
+from app.services.stt_factory import STTFactory, TranscriptResult
 from app.worker import tasks
 
 
 class FakeSTT:
     calls = []
+    prompts = []
 
-    def __init__(self, provider_id, fail=False):
-        self.provider_id, self.fail = provider_id, fail
+    def __init__(self, provider_id, fail=False, result=None):
+        self.provider_id, self.fail, self.result = provider_id, fail, result
 
     def __call__(self, model):
         FakeSTT.calls.append((self.provider_id, model))
         outer = self
 
         class Instance:
-            def transcribe(self, chunks):
+            def transcribe(self, chunks, prompt="", language=""):
+                FakeSTT.prompts.append((prompt, language))
                 if outer.fail:
                     raise RuntimeError("kuota habis")
-                return f"transkrip dari {outer.provider_id}/{model}"
+                if outer.result is not None:
+                    return outer.result
+                return TranscriptResult.plain(f"transkrip dari {outer.provider_id}/{model}")
         return Instance()
+
+
+CLEAN_REPLY = {
+    "clean_text": "Saya sudah mengirim laporan ke Andi Baso.",
+    "entities": [{"text": "Andi Baso", "type": "person", "uncertain": False}],
+}
 
 
 @pytest.fixture
 def worker(monkeypatch):
-    FakeSTT.calls = []
+    FakeSTT.calls, FakeSTT.prompts = [], []
     llm_calls = []
     webhooks = []
     monkeypatch.setattr(tasks.AudioProcessor, "process_audio", staticmethod(lambda src, out: ["chunk.mp3"]))
     monkeypatch.setattr(tasks, "_dispatch_webhook", lambda webhook_url, payload: webhooks.append(payload))
 
-    def fake_llm(transcript, selection):
-        llm_calls.append(str(selection))
+    def fake_complete(selection, messages, json_mode=False):
+        llm_calls.append((str(selection), "rapikan" if json_mode else "notulen"))
         if selection.provider.id == "gemini":
             raise RuntimeError("503")
+        if json_mode:
+            return json.dumps(CLEAN_REPLY)
         return f"notulen oleh {selection}"
-    monkeypatch.setattr(LLMFactory, "generate_minutes", staticmethod(fake_llm))
+    monkeypatch.setattr(LLMFactory, "complete", staticmethod(fake_complete))
     return llm_calls, webhooks
 
 
@@ -75,7 +88,11 @@ def test_job_memakai_pilihan_dan_mencatat_cadangan_yang_dipakai(worker, monkeypa
     job = load(job_id)
     assert job.status == JobStatus.completed
     assert FakeSTT.calls == [("groq", "whisper-large-v3"), ("local", "small")]
-    assert llm_calls == ["gemini/gemini-3.6-flash", "ollama/qwen3:4b"]
+    assert llm_calls == [
+        ("gemini/gemini-3.6-flash", "rapikan"),
+        ("ollama/qwen3:4b", "rapikan"),
+        ("ollama/qwen3:4b", "notulen"),
+    ]
     assert (job.stt_provider, job.stt_model, job.llm_provider, job.llm_model) == ("local", "small", "ollama", "qwen3:4b")
     assert job.structured_minutes == "notulen oleh ollama/qwen3:4b"
     assert webhooks[-1]["status"] == "completed"
@@ -90,7 +107,7 @@ def test_job_lama_tanpa_kolom_model_memakai_default_provider(worker, monkeypatch
     tasks.process_audio_job(job_id)
 
     assert FakeSTT.calls == [("groq", "whisper-large-v3-turbo")]
-    assert llm_calls == ["ollama/qwen2.5:14b"]
+    assert [call[0] for call in llm_calls] == ["ollama/qwen2.5:14b", "ollama/qwen2.5:14b"]
     assert load(job_id).status == JobStatus.completed
 
 
@@ -107,6 +124,81 @@ def test_tanpa_cadangan_job_gagal_dan_webhook_gagal_dikirim(worker, monkeypatch)
     assert webhooks[-1]["status"] == "failed" and "kuota habis" in webhooks[-1]["error"]
 
 
+def test_alur_otomatis_tanpa_glosarium(worker, monkeypatch):
+    """Pengguna hanya mengunggah audio: kamus bawaan dikirim ke STT, hasil berisi entitas."""
+    _, webhooks = worker
+    marked = TranscriptResult("sudah mi kukirim ke Andi Baso", "sudah mi kukirim ke {?Andi Baso?}", True)
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq", result=marked)})
+    job_id = make_job(stt_provider="groq", llm_provider="ollama")
+
+    tasks.process_audio_job(job_id)
+
+    prompt, language = FakeSTT.prompts[0]
+    assert language == "id"
+    assert "ji" in prompt and "pale" in prompt and "Makassar" in prompt
+    job = load(job_id)
+    assert job.status == JobStatus.completed
+    assert job.transcript == "sudah mi kukirim ke Andi Baso"          # teks mentah STT, kontrak lama
+    assert job.clean_transcript == CLEAN_REPLY["clean_text"]
+    # LLM bilang yakin, tetapi STT ragu pada "Andi Baso": kode memaksa uncertain.
+    expected = [{"text": "Andi Baso", "type": "person", "uncertain": True}]
+    assert json.loads(job.entities) == expected
+    assert webhooks[-1]["entities"] == expected
+    assert webhooks[-1]["clean_transcript"] == CLEAN_REPLY["clean_text"]
+
+
+def test_glosarium_pengguna_masuk_prompt_stt_dan_llm(worker, monkeypatch):
+    llm_calls, _ = worker
+    seen = []
+    original = LLMFactory.complete
+
+    def spy(selection, messages, json_mode=False):
+        seen.append(messages[-1]["content"])
+        return original(selection, messages, json_mode)
+    monkeypatch.setattr(LLMFactory, "complete", staticmethod(spy))
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq")})
+    job_id = make_job(stt_provider="groq", llm_provider="ollama", glossary="Karaeng Pattingalloang\nBappelitbangda")
+
+    tasks.process_audio_job(job_id)
+
+    assert FakeSTT.prompts[0][0].startswith("Karaeng Pattingalloang, Bappelitbangda.")
+    assert "Karaeng Pattingalloang; Bappelitbangda" in seen[0]
+    assert load(job_id).status == JobStatus.completed
+
+
+def test_cleanup_dimatikan_notulen_dari_transkrip_mentah(worker, monkeypatch):
+    llm_calls, webhooks = worker
+    monkeypatch.setattr(tasks.settings, "TRANSCRIPT_CLEANUP", False)
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq")})
+    job_id = make_job(stt_provider="groq", llm_provider="ollama")
+
+    tasks.process_audio_job(job_id)
+
+    job = load(job_id)
+    assert llm_calls == [("ollama/qwen3:4b", "notulen")]
+    assert (job.clean_transcript, job.entities) == (None, None)
+    assert webhooks[-1]["entities"] is None and job.status == JobStatus.completed
+
+
+def test_json_rusak_tidak_menggagalkan_job(worker, monkeypatch):
+    llm_calls, _ = worker
+
+    def broken(selection, messages, json_mode=False):
+        llm_calls.append((str(selection), "rapikan" if json_mode else "notulen"))
+        return "maaf, saya tidak bisa" if json_mode else "notulen"
+    monkeypatch.setattr(LLMFactory, "complete", staticmethod(broken))
+    monkeypatch.setattr(STTFactory, "_providers", {"groq": FakeSTT("groq")})
+    job_id = make_job(stt_provider="groq", llm_provider="ollama")
+
+    tasks.process_audio_job(job_id)
+
+    job = load(job_id)
+    assert job.status == JobStatus.completed
+    assert job.clean_transcript == "transkrip dari groq/whisper-large-v3-turbo"  # teks mentah dipakai
+    assert json.loads(job.entities) == []
+    assert [c[1] for c in llm_calls] == ["rapikan", "rapikan", "notulen"]       # dicoba ulang sekali
+
+
 def test_ensure_schema_menambah_kolom_ke_tabel_lama(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path}/lama.db")
     with engine.begin() as conn:
@@ -120,4 +212,4 @@ def test_ensure_schema_menambah_kolom_ke_tabel_lama(tmp_path):
     ensure_schema(engine)  # aman dijalankan ulang
 
     columns = {c["name"] for c in inspect(engine).get_columns("job_records")}
-    assert {"stt_model", "llm_model"} <= columns
+    assert {"stt_model", "llm_model", "glossary", "clean_transcript", "entities"} <= columns
