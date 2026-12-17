@@ -1,4 +1,4 @@
-# Image PHP bersama untuk backend/ dan frontend/my-app (Laravel 13, PHP 8.4: composer.lock memakai Symfony 8 yang butuh PHP >= 8.4.1).
+# Image PHP bersama untuk backend/ dan frontend/my-app (Laravel 13, PHP 8.4: composer.json dan composer.lock sama-sama meminta PHP ^8.4).
 # Kode tidak disalin ke image: dipasang lewat volume di docker-compose.yml.
 FROM php:8.4-cli
 
