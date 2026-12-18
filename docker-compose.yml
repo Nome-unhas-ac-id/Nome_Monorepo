@@ -19,9 +19,26 @@ x-php-app: &php-app
   restart: unless-stopped
   networks: [nome]
 
+# node_modules disimpan di named volume (bukan di folder host): di Docker Desktop
+# Windows/macOS, menulis ribuan file kecil ke bind mount sangat lambat (menit).
+# npm ci hanya dijalankan bila package.json/package-lock.json berubah sejak
+# pemasangan terakhir; hash-nya dicatat di node_modules/.nome-lock-hash.
+# Paksa pasang ulang: docker compose down && docker volume rm <proyek>_backend_node_modules
 x-node-build: &node-build
   image: node:22-alpine
-  command: sh -c "npm ci --no-audit --no-fund && npm run build"
+  command:
+    - sh
+    - -c
+    - |
+      set -e
+      hash=$$(cat package.json package-lock.json | sha1sum | cut -d' ' -f1)
+      if [ "$$(cat node_modules/.nome-lock-hash 2>/dev/null)" = "$$hash" ]; then
+        echo "node_modules sudah sesuai package-lock.json, npm ci dilewati"
+      else
+        npm ci --no-audit --no-fund
+        echo "$$hash" > node_modules/.nome-lock-hash
+      fi
+      npm run build
   networks: [nome]
 
 services:
@@ -121,6 +138,7 @@ services:
     working_dir: /app
     volumes:
       - ./backend:/app
+      - backend_node_modules:/app/node_modules
 
   backend:
     <<: *php-app
@@ -183,6 +201,7 @@ services:
     working_dir: /app
     volumes:
       - ./frontend/my-app:/app
+      - frontend_node_modules:/app/node_modules
 
   frontend:
     <<: *php-app
@@ -204,6 +223,8 @@ services:
 volumes:
   ai_audio:
   ai_db:
+  backend_node_modules:
+  frontend_node_modules:
   ollama_data:
   whisper_models:
 
